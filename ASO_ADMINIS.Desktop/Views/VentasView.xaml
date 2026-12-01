@@ -55,8 +55,7 @@
                      Text="{Binding Resumen}" FontSize="{StaticResource FsBody}"
                      Foreground="{DynamicResource TextSecondaryBrush}" />
 
-          <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal"
-                      Margin="0,12,0,0">
+          <WrapPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,12,0,0">
             <Button Content="Emitir factura" Style="{StaticResource PrimaryButtonStyle}"
                     Command="{Binding AgregarCommand}" />
             <Button Content="Nota de crédito" Style="{StaticResource SecondaryButtonStyle}"
@@ -68,12 +67,15 @@
             <Button Content="Retención IVA" Style="{StaticResource SecondaryButtonStyle}"
                     ToolTip="Registrar el comprobante de retención que entregó el cliente por la factura seleccionada"
                     Command="{Binding RetencionCommand}" />
+            <Button Content="Descuentos por pago" Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding ConfigurarDescuentosCommand}" />
+            <Button Content="Reembolsos" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ReembolsosCommand}" />
             <Button Content="Transmitir pendientes" Style="{StaticResource SecondaryButtonStyle}"
                     ToolTip="Envía al emisor fiscal los documentos hechos en papel de contingencia"
                     Command="{Binding TransmitirCommand}" />
             <TextBlock Text="{Binding PendientesTexto}" VerticalAlignment="Center" Margin="8,0,0,0"
                        FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource WarningTextBrush}" />
-          </StackPanel>
+          </WrapPanel>
 
           <TextBlock Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,8,0,0"
                      Text="{Binding EmisorTexto}" FontSize="{StaticResource FsCaption}"

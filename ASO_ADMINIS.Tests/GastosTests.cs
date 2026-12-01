@@ -1,3 +1,4 @@
+using System.IO;
 using ASO_ADMINIS.Desktop.Models;
 using ASO_ADMINIS.Desktop.Services;
 
@@ -11,6 +12,7 @@ public class GastosTests
     private readonly MovimientosEnMemoria _movimientos = new();
     private readonly TasasEnMemoria _tasas = new();
     private readonly FacturasProveedorEnMemoria _facturas = new();
+    private readonly FuenteEnMemoria<ConceptoGastoFijo> _conceptos = new();
 
     private readonly CuentaBancaria _cuentaBs;
     private readonly CuentaBancaria _cuentaUsd;
@@ -24,7 +26,83 @@ public class GastosTests
     }
 
     private GastosVariosService Servicio() =>
-        new(_gastos, new BancoService(_movimientos, _cuentas, new SesionTotal()), _tasas, new SesionTotal());
+        new(_gastos, new BancoService(_movimientos, _cuentas, new SesionTotal()), _tasas, new SesionTotal(), _conceptos);
+
+    [Fact]
+    public void El_pago_fijo_conserva_el_concepto_y_su_tasa_despues_de_desactivar_el_catalogo()
+    {
+        var servicio = Servicio();
+        servicio.GuardarConcepto(new ConceptoGastoFijo { Nombre = "Alquiler", Categoria = "Local" });
+        var concepto = Assert.Single(servicio.Conceptos());
+        var borrador = Borrador(MonedaGasto.Bs, 100m, _cuentaBs.Id);
+        borrador.ConceptoGastoFijoId = concepto.Id;
+        servicio.Registrar(borrador, 1);
+
+        concepto.Activo = false;
+        concepto.Nombre = "Otro alquiler";
+        servicio.GuardarConcepto(concepto);
+        Assert.Throws<InvalidOperationException>(() => servicio.Registrar(borrador, 1));
+        _tasas.Add(new TasaCambio { Fecha = DateTime.Today, Valor = 55m });
+
+        var fila = Assert.Single(new ReporteGastosService(_facturas, _gastos, _movimientos, _cuentas, _tasas)
+            .Filas(null, null));
+        Assert.Equal(OrigenGasto.GastoFijo, fila.Origen);
+        Assert.Equal("Alquiler", fila.Concepto);
+        Assert.Equal(45m, fila.TasaBcv);
+        Assert.Equal(100m, fila.MontoBs);
+    }
+
+    [Fact]
+    public void Sin_tasa_en_la_fecha_se_permite_pago_en_bs_y_se_rechaza_usd()
+    {
+        var servicio = Servicio();
+        var gasto = servicio.Registrar(Borrador(MonedaGasto.Bs, 100m, diasAtras: 15), 1);
+        Assert.Null(gasto.TasaBcvPago);
+        Assert.Equal(100m, gasto.MontoBs);
+        Assert.Throws<InvalidOperationException>(() =>
+            servicio.Registrar(Borrador(MonedaGasto.Usd, 10m, diasAtras: 15), 1));
+    }
+
+    [Fact]
+    public void Proveedor_guarda_fecha_valor_y_congelacion_del_pago_en_divisas()
+    {
+        var sesion = new SesionTotal();
+        var abonos = new FuenteEnMemoria<AbonoProveedor>();
+        var servicio = new CuentasPorPagarService(_facturas, new BancoService(_movimientos, _cuentas, sesion),
+            sesion, _tasas, abonos);
+        var factura = _facturas.Add(new FacturaProveedor { Monto = 10m, Estado = EstadoFacturaProveedor.Pendiente });
+        var fecha = DateTime.Today.AddDays(-5);
+        var pagada = servicio.RegistrarAbono(factura.Id, new AsientoBanco(_cuentaUsd.Id, fecha, ""), 0m,
+            saldar: true, MonedaGasto.Usd, 1);
+
+        Assert.Equal(fecha, pagada.FechaPago);
+        var abono = Assert.Single(abonos.GetAll());
+        Assert.Equal(40m, abono.TasaBcv);
+        Assert.Equal(400m, abono.MontoBs);
+        Assert.Equal(MonedaGasto.Usd, abono.MonedaPago);
+        Assert.Equal(fecha, Assert.Single(_movimientos.GetAll()).Fecha);
+    }
+
+    [Fact]
+    public void El_csv_exporta_las_filas_recibidas_y_su_total_con_formato_venezolano()
+    {
+        var fila = new FilaGasto(new DateTime(2026, 12, 1), OrigenGasto.GastoFijo, "Local",
+            "Dueño; arrendador", "GAS-1", "Alquiler", "US$", 10m, 450.50m, 1, 45.05m);
+        var ruta = Path.GetTempFileName();
+        try
+        {
+            ReporteGastosService.ExportarCsv([fila], ruta);
+            var filas = File.ReadAllLines(ruta);
+            Assert.Equal(3, filas.Length);
+            Assert.Contains("\"Dueño; arrendador\"", filas[1]);
+            Assert.EndsWith(";10,00;45,0500;450,50", filas[1]);
+            Assert.EndsWith(";450,50", filas[2]);
+        }
+        finally
+        {
+            File.Delete(ruta);
+        }
+    }
 
     private static GastoVario Borrador(MonedaGasto moneda, decimal monto, int? cuentaId = null, int diasAtras = 0) => new()
     {

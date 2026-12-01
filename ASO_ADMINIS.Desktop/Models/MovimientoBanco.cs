@@ -39,7 +39,10 @@ public enum OrigenMovimiento
     FacturaProveedor,
     Transferencia,
     GastoVario,
-    CobroCliente
+    CobroCliente,
+    ReembolsoVenta,
+    LiquidacionCashea,
+    AbonoProveedor
 }
 
 /// <summary>
@@ -57,7 +60,9 @@ public enum CategoriaMovimiento
     AporteCapital,
     Retiro,
     Otro,
-    CobroCliente
+    CobroCliente,
+    ReembolsoVenta,
+    LiquidacionCashea
 }
 
 /// <summary>
@@ -203,6 +208,9 @@ public class MovimientoBanco : IEntidad<int>, IDeOrganizacion, IConVersion
         OrigenMovimiento.Transferencia => "Transferencia",
         OrigenMovimiento.GastoVario => "Gasto vario",
         OrigenMovimiento.CobroCliente => "Cobro a cliente",
+        OrigenMovimiento.ReembolsoVenta => "Reembolso de venta",
+        OrigenMovimiento.LiquidacionCashea => "Liquidación Cashea",
+        OrigenMovimiento.AbonoProveedor => "Abono a proveedor",
         _ => Origen.ToString()
     };
 

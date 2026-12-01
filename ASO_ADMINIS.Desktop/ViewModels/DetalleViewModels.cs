@@ -171,10 +171,13 @@ public sealed class SalidaDetalleViewModel(SalidaInventario salida) : DetalleVie
 /// <summary>Gasto vario: todos sus campos, incluidos los que la lista no muestra.</summary>
 public sealed class GastoVarioDetalleViewModel(GastoVario gasto) : DetalleViewModelBase<GastoVario>(gasto)
 {
-    public override string Titulo => $"Gasto {Documento.Numero}";
+    public override string Titulo => Documento.ConceptoGastoFijoId.HasValue
+        ? $"Gasto fijo {Documento.Numero}" : $"Gasto {Documento.Numero}";
     public override double AnchoEditor => Ancho.Estandar;
 
-    public string TasaTexto => Documento.Moneda == MonedaGasto.Usd ? $"Bs. {Documento.TasaCambio:N2} por US$" : string.Empty;
+    public string TasaTexto => (Documento.TasaBcvPago ??
+        (Documento.Moneda == MonedaGasto.Usd ? Documento.TasaCambio : null)) is { } tasa
+            ? $"Bs. {tasa:N4} por US$" : string.Empty;
     public string RegistroTexto => $"{Documento.CreadoPorNombre} · {Documento.FechaCreacion:dd/MM/yyyy HH:mm}";
     public string AnulacionTexto => TextoAnulacion(Documento.FechaAnulacion, Documento.MotivoAnulacion);
 }

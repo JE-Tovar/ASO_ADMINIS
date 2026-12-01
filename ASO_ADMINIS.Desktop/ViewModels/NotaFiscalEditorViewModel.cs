@@ -19,7 +19,8 @@ public sealed class NotaFiscalEditorViewModel : CrudEditorViewModelBase
     private readonly Venta _factura;
 
     public NotaFiscalEditorViewModel(Venta factura, TipoDocumentoVenta tipo,
-                                     IReadOnlyDictionary<(int? ArticuloId, string Presentacion), decimal>? disponible)
+                                     IReadOnlyDictionary<(int? ArticuloId, string Presentacion), decimal>? disponible,
+                                     IReadOnlyDictionary<int, (decimal Cantidad, decimal Base, decimal Iva, decimal Descuento)>? historial = null)
     {
         _factura = factura;
         Tipo = tipo;
@@ -31,6 +32,12 @@ public sealed class NotaFiscalEditorViewModel : CrudEditorViewModelBase
             var resto = disponible?.ToDictionary(k => k.Key, k => k.Value) ?? [];
             foreach (var linea in factura.Lineas)
             {
+                if (linea.RenglonFactura is { } numero)
+                {
+                    var anterior = historial?.GetValueOrDefault(numero) ?? default;
+                    Devoluciones.Add(new DevolucionEditorViewModel(linea, linea.Cantidad - anterior.Cantidad, Recalcular, anterior));
+                    continue;
+                }
                 var clave = (linea.ArticuloId, linea.PresentacionNombre);
                 var queda = Math.Min(linea.Cantidad, resto.GetValueOrDefault(clave));
                 resto[clave] = resto.GetValueOrDefault(clave) - queda;
@@ -145,7 +152,8 @@ public sealed class NotaFiscalEditorViewModel : CrudEditorViewModelBase
 }
 
 /// <summary>Un renglón de la factura con cuánto se devuelve.</summary>
-public sealed class DevolucionEditorViewModel(VentaLinea linea, decimal disponible, Action alCambiar) : ViewModelBase
+public sealed class DevolucionEditorViewModel(VentaLinea linea, decimal disponible, Action alCambiar,
+    (decimal Cantidad, decimal Base, decimal Iva, decimal Descuento) anterior = default) : ViewModelBase
 {
     public VentaLinea Linea { get; } = linea;
     public decimal Disponible { get; } = disponible;
@@ -173,12 +181,15 @@ public sealed class DevolucionEditorViewModel(VentaLinea linea, decimal disponib
     {
         get
         {
-            var monto = CalculoFiscal.Redondear(CantidadValor * Linea.PrecioUnitario);
-            return monto + CalculoFiscal.Redondear(monto * Linea.PorcentajeIva / 100m);
+            if (CantidadValor <= 0)
+                return 0m;
+            var calculada = CalculoFiscal.DevolverLinea(Linea, CantidadValor, anterior);
+            return calculada.Monto + calculada.Iva;
         }
     }
 
-    public string MontoTexto => CantidadValor > 0 ? CalculoFiscal.Redondear(CantidadValor * Linea.PrecioUnitario).ToString("N2") : string.Empty;
+    public string MontoTexto => CantidadValor > 0
+        ? CalculoFiscal.DevolverLinea(Linea, CantidadValor, anterior).Monto.ToString("N2") : string.Empty;
 }
 
 /// <summary>Un cargo de una nota de débito.</summary>

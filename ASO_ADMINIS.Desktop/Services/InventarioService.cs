@@ -262,6 +262,21 @@ public sealed class InventarioService
 
     public decimal Existencia(int articuloId) => ExistenciasPorArticulo().GetValueOrDefault(articuloId);
 
+    public IReadOnlyDictionary<int, decimal> UltimosCostosUnitariosUsd()
+    {
+        var costos = new Dictionary<int, decimal>();
+        var compras = _entradas.GetAll()
+            .Where(entrada => entrada.CuentaEnKardex && entrada.GeneraCuentaPorPagar)
+            .OrderByDescending(entrada => entrada.Fecha)
+            .ThenByDescending(entrada => entrada.Id);
+
+        foreach (var compra in compras)
+            foreach (var linea in compra.Lineas.Where(linea => linea.PrecioUnitario > 0 && linea.Factor > 0))
+                costos.TryAdd(linea.ArticuloId, linea.PrecioUnitario / linea.Factor);
+
+        return costos;
+    }
+
     /// <summary>
     /// Rellena <see cref="Articulo.Existencia"/> sobre los artículos que ya están en pantalla.
     ///

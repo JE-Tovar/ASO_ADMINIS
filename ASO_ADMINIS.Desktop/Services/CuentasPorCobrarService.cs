@@ -17,6 +17,7 @@ public sealed class CuentasPorCobrarService
     private readonly ITasaCambioDataSource _tasas;
     private readonly IOrganizacionDataSource _organizaciones;
     private readonly ISesionActual _sesion;
+    private readonly ICrudDataSource<AplicacionSaldoCliente, int>? _aplicaciones;
 
     public CuentasPorCobrarService(
         ICuentaPorCobrarDataSource cuentas,
@@ -27,7 +28,8 @@ public sealed class CuentasPorCobrarService
         ITurnoDataSource turnos,
         ITasaCambioDataSource tasas,
         IOrganizacionDataSource organizaciones,
-        ISesionActual sesion)
+        ISesionActual sesion,
+        ICrudDataSource<AplicacionSaldoCliente, int>? aplicaciones = null)
     {
         _cuentas = cuentas;
         _cobros = cobros;
@@ -38,6 +40,7 @@ public sealed class CuentasPorCobrarService
         _tasas = tasas;
         _organizaciones = organizaciones;
         _sesion = sesion;
+        _aplicaciones = aplicaciones;
     }
 
     public CuentaPorCobrar? DeLaFactura(int ventaId) => _cuentas.GetByVenta(ventaId);
@@ -47,6 +50,16 @@ public sealed class CuentasPorCobrarService
 
     public IReadOnlyList<MovimientoCuentaPorCobrar> Movimientos(int cuentaId) =>
         _movimientos.GetByCuenta(cuentaId).ToList();
+
+    public IReadOnlyList<CuotaCredito> Cuotas(CuentaPorCobrar cuenta) =>
+        PlanCuotasCredito.Cuotas(cuenta, Movimientos(cuenta.Id));
+
+    public IReadOnlyDictionary<int, IReadOnlyList<CuotaCredito>> CuotasDeCuentas(IEnumerable<CuentaPorCobrar> cuentas)
+    {
+        var cargos = _movimientos.GetAll().Where(m => m.Tipo == TipoMovimientoCuentaPorCobrar.NotaDebito)
+            .ToLookup(m => m.CuentaPorCobrarId);
+        return cuentas.ToDictionary(c => c.Id, c => PlanCuotasCredito.Cuotas(c, cargos[c.Id]));
+    }
 
     public IReadOnlyList<CuentaBancaria> CuentasActivas() => _banco.CuentasActivas();
 
@@ -72,6 +85,10 @@ public sealed class CuentasPorCobrarService
         var saldo = CalculoFiscal.Redondear(factura.Total - pagos);
         if (saldo <= 0)
             return null;
+        var primera = factura.FechaPrimeraCuota ?? vencimiento;
+        if (!PlanCuotasCredito.Validar(factura.NumeroCuotas, saldo, factura.FrecuenciaCuotas,
+                primera, factura.Fecha, out var ultima, out var errorPlan))
+            throw new InvalidOperationException(errorPlan);
 
         var cuenta = new CuentaPorCobrar
         {
@@ -81,7 +98,10 @@ public sealed class CuentasPorCobrarService
             ClienteRif = factura.ClienteRif,
             ClienteNombre = factura.ClienteNombre,
             FechaEmision = factura.Fecha.Date,
-            FechaVencimiento = vencimiento.Date,
+            FechaVencimiento = ultima,
+            FechaPrimeraCuota = primera.Date,
+            NumeroCuotas = factura.NumeroCuotas,
+            FrecuenciaCuotas = factura.FrecuenciaCuotas,
             TotalFacturaBs = factura.Total,
             PagoInicialBs = pagos,
             SaldoBs = saldo,
@@ -118,6 +138,8 @@ public sealed class CuentasPorCobrarService
             if (datos.Fecha.Date < actual.FechaEmision.Date)
                 throw new InvalidOperationException("La fecha del cobro no puede ser anterior a la factura.");
 
+            if (datos.Metodo == MetodoPago.Cashea)
+                throw new InvalidOperationException("Cashea se registra en la factura de contado.");
             var esDivisa = Venta.EsDivisa(datos.Metodo);
             if (esDivisa && EsContribuyenteEspecial())
                 throw new InvalidOperationException(
@@ -276,7 +298,111 @@ public sealed class CuentasPorCobrarService
     }
 
     public decimal TotalPorCobrar() => _cuentas.GetAll().Where(c => c.SaldoBs > 0).Sum(c => c.SaldoBs);
-    public decimal TotalVencido() => _cuentas.GetAll().Where(c => c.EstaVencida).Sum(c => c.SaldoBs);
+
+    public bool PuedeAplicarSaldo => _aplicaciones is not null && _sesion.Puede(Permisos.CuentasPorCobrar.AplicarSaldo);
+
+    public IReadOnlyList<CuentaPorCobrar> DestinosSaldo(CuentaPorCobrar origen) =>
+        _cuentas.GetAll().Where(c => c.Id != origen.Id && c.ClienteId == origen.ClienteId &&
+            c.OrganizacionId == origen.OrganizacionId && c.SaldoBs > 0m)
+            .OrderBy(c => c.FechaVencimiento).ToList();
+
+    public IReadOnlyList<AplicacionSaldoCliente> Aplicaciones(int cuentaId) =>
+        _aplicaciones?.GetAll().Where(a => a.CuentaOrigenId == cuentaId || a.CuentaDestinoId == cuentaId)
+            .OrderByDescending(a => a.Id).ToList() ?? [];
+
+    public void AplicarSaldo(int origenId, int destinoId, decimal monto, int usuarioId)
+    {
+        var fuente = ExigirAplicaciones();
+        if (monto <= 0m || CalculoFiscal.Redondear(monto) != monto)
+            throw new InvalidOperationException("Indique un monto positivo con hasta dos decimales.");
+
+        UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () =>
+        {
+            var (origen, destino) = ResolverPar(origenId, destinoId);
+            if (monto > -origen.SaldoBs || monto > destino.SaldoBs)
+                throw new InvalidOperationException("El importe supera el saldo a favor o la deuda vigente.");
+
+            var aplicacion = fuente.Add(new AplicacionSaldoCliente
+            {
+                CuentaOrigenId = origen.Id, CuentaDestinoId = destino.Id, ClienteId = origen.ClienteId,
+                MontoBs = monto, Fecha = DateTime.Now, UsuarioId = usuarioId
+            });
+            RegistrarPar(origen, destino, aplicacion, false, usuarioId);
+        });
+    }
+
+    public void RevertirSaldo(int aplicacionId, string motivo, int usuarioId)
+    {
+        var fuente = ExigirAplicaciones();
+        motivo = motivo.Trim();
+        if (motivo.Length is 0 or > 500)
+            throw new InvalidOperationException("Indique un motivo de hasta 500 caracteres.");
+
+        UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () =>
+        {
+            if (fuente.GetById(aplicacionId) is not { FechaReversion: null } actual)
+                throw new InvalidOperationException("La aplicación ya no está vigente.");
+            var (origen, destino) = ResolverPar(actual.CuentaOrigenId, actual.CuentaDestinoId);
+            actual.FechaReversion = DateTime.Now;
+            actual.MotivoReversion = motivo;
+            actual.UsuarioReversionId = usuarioId;
+            fuente.Update(actual);
+            RegistrarPar(origen, destino, actual, true, usuarioId);
+        });
+    }
+
+    private ICrudDataSource<AplicacionSaldoCliente, int> ExigirAplicaciones() =>
+        PuedeAplicarSaldo && _aplicaciones is not null ? _aplicaciones :
+            throw new InvalidOperationException("No tienes permiso para aplicar o revertir saldos a favor.");
+
+    private (CuentaPorCobrar Origen, CuentaPorCobrar Destino) ResolverPar(int origenId, int destinoId)
+    {
+        var origen = _cuentas.GetById(origenId)?.Clonar();
+        var destino = _cuentas.GetById(destinoId)?.Clonar();
+        if (origen is null || destino is null || origen.Id == destino.Id || origen.ClienteId <= 0 ||
+            origen.ClienteId != destino.ClienteId || origen.OrganizacionId != destino.OrganizacionId)
+            throw new InvalidOperationException("Seleccione dos cuentas distintas del mismo cliente y organización.");
+        return (origen, destino);
+    }
+
+    private void RegistrarPar(CuentaPorCobrar origen, CuentaPorCobrar destino, AplicacionSaldoCliente aplicacion,
+        bool revertir, int usuarioId)
+    {
+        var monto = aplicacion.MontoBs;
+        origen.SaldoBs += revertir ? -monto : monto;
+        destino.SaldoBs += revertir ? monto : -monto;
+        ActualizarEstado(origen, null);
+        ActualizarEstado(destino, null);
+        _cuentas.Update(origen);
+        _cuentas.Update(destino);
+
+        AgregarMovimiento(origen.Id, revertir ? TipoMovimientoCuentaPorCobrar.ReversionSaldoFavorEntregado :
+            TipoMovimientoCuentaPorCobrar.SaldoFavorEntregado, monto, DateTime.Today,
+            $"Saldo a favor hacia factura {destino.NumeroFactura}", usuarioId,
+            documentoOrigen: aplicacion.Numero, aplicacionSaldoId: aplicacion.Id);
+        AgregarMovimiento(destino.Id, revertir ? TipoMovimientoCuentaPorCobrar.ReversionSaldoFavorRecibido :
+            TipoMovimientoCuentaPorCobrar.SaldoFavorRecibido, monto, DateTime.Today,
+            $"Saldo a favor desde factura {origen.NumeroFactura}", usuarioId,
+            documentoOrigen: aplicacion.Numero, aplicacionSaldoId: aplicacion.Id);
+    }
+
+    internal void AjustarPorReembolso(ReembolsoVenta reembolso, bool anular, int usuarioId)
+    {
+        if (_cuentas.GetByVenta(reembolso.FacturaId)?.Clonar() is not { } cuenta)
+            return;
+
+        if (!anular && reembolso.MontoBs > -cuenta.SaldoBs)
+            throw new InvalidOperationException("El reembolso excede el saldo a favor del cliente.");
+
+        cuenta.SaldoBs += anular ? -reembolso.MontoBs : reembolso.MontoBs;
+        ActualizarEstado(cuenta, null);
+        _cuentas.Update(cuenta);
+        AgregarMovimiento(cuenta.Id, anular ? TipoMovimientoCuentaPorCobrar.AnulacionReembolso : TipoMovimientoCuentaPorCobrar.Reembolso,
+            reembolso.MontoBs, anular ? DateTime.Today : reembolso.Fecha, $"Reembolso {reembolso.Numero}", usuarioId,
+            documentoVentaId: reembolso.NotaCreditoId, documentoOrigen: reembolso.Numero);
+    }
+    public decimal TotalVencido() => CuotasDeCuentas(_cuentas.GetAll().Where(c => c.SaldoBs > 0m)).Values
+        .SelectMany(c => c).Where(c => c.Vence < DateTime.Today).Sum(c => c.SaldoBs);
     public decimal TotalSaldoAFavor() => _cuentas.GetAll().Where(c => c.SaldoBs < 0).Sum(c => -c.SaldoBs);
 
     private bool EsContribuyenteEspecial() =>
@@ -319,13 +445,14 @@ public sealed class CuentasPorCobrarService
 
     private void AgregarMovimiento(int cuentaId, TipoMovimientoCuentaPorCobrar tipo, decimal monto,
                                    DateTime fecha, string descripcion, int usuarioId, int? cobroId = null,
-                                   int? documentoVentaId = null, string documentoOrigen = "")
+                                   int? documentoVentaId = null, string documentoOrigen = "", int? aplicacionSaldoId = null)
     {
         _movimientos.Add(new MovimientoCuentaPorCobrar
         {
             CuentaPorCobrarId = cuentaId,
             CobroClienteId = cobroId,
             DocumentoVentaId = documentoVentaId,
+            AplicacionSaldoId = aplicacionSaldoId,
             DocumentoOrigen = documentoOrigen,
             Fecha = fecha.Date,
             Tipo = tipo,

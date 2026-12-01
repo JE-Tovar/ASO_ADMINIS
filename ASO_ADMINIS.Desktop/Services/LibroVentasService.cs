@@ -61,6 +61,7 @@ public sealed class LibroVentasService(IVentaDataSource ventas, IRetencionIvaDat
         {
             var lista = grupo.OrderBy(v => v.Fecha).ToList();
             var facturas = lista.Where(v => v.Tipo == TipoDocumentoVenta.Factura).ToList();
+            var tasas = lista.Select(v => v.TasaCambioUsada).Distinct().ToArray();
             decimal S(Func<Venta, decimal> f) => lista.Sum(v => v.Signo * f(v));
 
             filas.Add(new FilaLibroVentas
@@ -79,6 +80,8 @@ public sealed class LibroVentasService(IVentaDataSource ventas, IRetencionIvaDat
                 },
                 NumeroControl = string.Empty,
                 SerialZ = $"{lista.First().SerialEmisor} / Z {grupo.Key.NumeroZ}",
+                TasaBcv = tasas.Length == 1 && tasas[0] > 0 ? tasas[0] : null,
+                TieneVariasTasasBcv = tasas.Length > 1 && tasas.All(tasa => tasa > 0),
                 TotalConIva = S(v => v.TotalConIva),
                 Exento = S(v => v.MontoExento),
                 BaseGeneral = S(v => v.BaseGeneral),
@@ -142,6 +145,7 @@ public sealed class LibroVentasService(IVentaDataSource ventas, IRetencionIvaDat
             NumeroNota = esNota ? v.NumeroFiscal : string.Empty,
             NumeroFacturaAfectada = v.DocumentoAfectadoNumero,
             SerialZ = v.NumeroZ is { } z ? $"{v.SerialEmisor} / Z {z}" : v.SerialEmisor,
+            TasaBcv = v.TasaCambioUsada > 0 ? v.TasaCambioUsada : null,
             TotalConIva = s * v.TotalConIva,
             Exento = s * v.MontoExento,
             BaseGeneral = s * v.BaseGeneral,
@@ -186,7 +190,8 @@ public sealed class LibroVentasService(IVentaDataSource ventas, IRetencionIvaDat
                 N(f.BaseGeneral), P(f.PorcentajeGeneral), N(f.IvaGeneral),
                 N(f.BaseReducida), P(f.PorcentajeReducida), N(f.IvaReducida),
                 N(f.BaseAdicional), P(f.PorcentajeAdicional), N(f.IvaAdicional),
-                N(f.Igtf), N(f.IvaRetenido), T(f.ComprobanteRetencion)
+                N(f.Igtf), N(f.IvaRetenido), T(f.ComprobanteRetencion),
+                f.FormatearTasaBcv(es, "0.0000")
             ]));
         }
 
@@ -196,7 +201,7 @@ public sealed class LibroVentasService(IVentaDataSource ventas, IRetencionIvaDat
             "", "", "", T("TOTALES"), "", "", "", "", "", "", "",
             N(t.TotalConIva), N(t.Exento), N(t.BaseGeneral), "", N(t.IvaGeneral),
             N(t.BaseReducida), "", N(t.IvaReducida), N(t.BaseAdicional), "", N(t.IvaAdicional),
-            N(t.Igtf), N(t.IvaRetenido), ""
+            N(t.Igtf), N(t.IvaRetenido), "", ""
         ]));
 
         File.WriteAllText(ruta, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
@@ -236,10 +241,16 @@ public sealed class FilaLibroVentas
         "Base imponible alícuota general", "% Alícuota general", "IVA alícuota general",
         "Base imponible alícuota reducida", "% Alícuota reducida", "IVA alícuota reducida",
         "Base imponible alícuota adicional", "% Alícuota adicional", "IVA alícuota adicional",
-        "IGTF percibido", "IVA retenido por el comprador", "N° comprobante de retención"
+        "IGTF percibido", "IVA retenido por el comprador", "N° comprobante de retención", "Tasa BCV (Bs/US$)"
     ];
 
     public int Operacion { get; set; }
+    public decimal? TasaBcv { get; init; }
+    public bool TieneVariasTasasBcv { get; init; }
+    public string TasaBcvTexto => FormatearTasaBcv(CultureInfo.CurrentCulture, "N4");
+
+    internal string FormatearTasaBcv(CultureInfo cultura, string formato) =>
+        TieneVariasTasasBcv ? "Varias" : TasaBcv?.ToString(formato, cultura) ?? string.Empty;
     public DateTime Fecha { get; set; }
 
     /// <summary>Momento de emisión, para ordenar las filas; no se exporta.</summary>

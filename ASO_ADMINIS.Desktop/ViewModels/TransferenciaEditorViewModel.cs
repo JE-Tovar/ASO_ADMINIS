@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using ASO_ADMINIS.Desktop.Models;
+using ASO_ADMINIS.Desktop.Services;
 
 namespace ASO_ADMINIS.Desktop.ViewModels;
 
@@ -119,8 +120,7 @@ public sealed class TransferenciaEditorViewModel : CrudEditorViewModelBase
 
         // Se comprueba aquí y otra vez en el servicio: sin tasa de cambio, mover bolívares a una
         // cuenta en dólares daría un saldo que no significa nada.
-        if (!string.Equals(CuentaOrigen.Moneda.Trim(), CuentaDestino.Moneda.Trim(),
-                           StringComparison.OrdinalIgnoreCase))
+        if (ImportesPorMoneda.Normalizar(CuentaOrigen.Moneda) != ImportesPorMoneda.Normalizar(CuentaDestino.Moneda))
         {
             error = $"No se puede transferir entre cuentas de distinta moneda " +
                     $"({CuentaOrigen.Moneda} y {CuentaDestino.Moneda}).";

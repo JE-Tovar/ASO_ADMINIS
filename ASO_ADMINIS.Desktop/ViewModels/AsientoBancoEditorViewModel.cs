@@ -34,10 +34,12 @@ public sealed class AsientoBancoEditorViewModel : CrudEditorViewModelBase
                                        decimal monto,
                                        bool esEntrada,
                                        IReadOnlyList<CuentaBancaria> cuentas,
-                                       string textoAccion = "Registrar")
+                                       string textoAccion = "Registrar",
+                                       Func<DateTime, decimal?>? tasaPago = null)
     {
         _titulo = titulo;
         _textoAccion = textoAccion;
+        _tasaPago = tasaPago;
 
         Descripcion = descripcion;
         Monto = monto;
@@ -50,6 +52,10 @@ public sealed class AsientoBancoEditorViewModel : CrudEditorViewModelBase
     }
 
     public override string Titulo => _titulo;
+    private readonly Func<DateTime, decimal?>? _tasaPago;
+    public string AvisoTasa => _tasaPago is null ? "" :
+        _tasaPago(Fecha) is { } tasa ? $"Tasa BCV: {tasa:N4} Bs/US$" :
+        "Sin tasa BCV para la fecha. Solo se permiten pagos en Bs.";
 
     public override string TextoAccion => _textoAccion;
 
@@ -91,7 +97,7 @@ public sealed class AsientoBancoEditorViewModel : CrudEditorViewModelBase
     public DateTime Fecha
     {
         get => _fecha;
-        set => SetProperty(ref _fecha, value);
+        set { if (SetProperty(ref _fecha, value)) OnPropertyChanged(nameof(AvisoTasa)); }
     }
 
     private string _referencia = string.Empty;

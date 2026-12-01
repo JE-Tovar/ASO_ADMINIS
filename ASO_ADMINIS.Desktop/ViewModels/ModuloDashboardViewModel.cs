@@ -186,25 +186,35 @@ public sealed class ModuloDashboardViewModel : ViewModelBase, IRecargable
         var banco = new BancoService(DataSourceFactory.CrearMovimientosBanco(),
                                      DataSourceFactory.CrearCuentasBancarias(), sesion);
 
-        var pagar = new CuentasPorPagarService(DataSourceFactory.CrearFacturasProveedor(), banco, sesion);
+        var tasas = DataSourceFactory.CrearTasasCambio();
+        var pagar = new CuentasPorPagarService(DataSourceFactory.CrearFacturasProveedor(), banco, sesion, tasas,
+            DataSourceFactory.CrearAbonosProveedor());
 
-        var porPagar = pagar.TotalPorPagar();
-        var vencido = pagar.TotalVencido();
+        var porPagar = pagar.Saldos();
+        var vencido = pagar.Saldos(soloVencidos: true);
         var cobrar = DataSourceFactory.CrearServicioCuentasPorCobrar();
         var porCobrar = cobrar.TotalPorCobrar();
-        var disponible = banco.DisponibleTotal();
+        var disponible = banco.DisponiblePorMoneda();
+        var tasa = ImportesPorMoneda.Vigente(tasas.GetAll(), DateTime.Today);
+        var deudaBs = ImportesPorMoneda.EquivalenteBs(porPagar, tasa);
 
-        return
-        [
+        var indicadores = new List<Indicador>
+        {
             // "Disponible" va PRIMERO a propósito: es dinero que se puede gastar hoy, y no debe
             // confundirse con "Por pagar", que es una deuda.
-            new Indicador("Disponible", $"{disponible:N2}", "en las cuentas de la organización",
-                disponible <= 0 ? EstadoIndicador.Atencion : EstadoIndicador.Normal),
-            new Indicador("Por pagar", $"{porPagar:N2}", "deuda con proveedores"),
+            new Indicador("Disponible", ImportesPorMoneda.Texto(disponible), ImportesPorMoneda.ReferenciaTexto(disponible, tasa),
+                disponible.All(i => i.Importe <= 0m) ? EstadoIndicador.Atencion : EstadoIndicador.Normal),
+            new Indicador("Por pagar", ImportesPorMoneda.Texto(porPagar), ImportesPorMoneda.ReferenciaTexto(porPagar, tasa)),
             new Indicador("Por cobrar", $"{porCobrar:N2}", "saldos de clientes en Bs"),
-            new Indicador("Vencido", $"{vencido:N2}", "pagos fuera de plazo",
-                vencido > 0 ? EstadoIndicador.Critico : EstadoIndicador.Normal)
-        ];
+            new Indicador("Vencido", ImportesPorMoneda.Texto(vencido), ImportesPorMoneda.ReferenciaTexto(vencido, tasa),
+                vencido.Count > 0 ? EstadoIndicador.Critico : EstadoIndicador.Normal)
+        };
+        if (deudaBs is { } saldo)
+            indicadores.Add(new Indicador("Saldo neto", $"Bs {porCobrar - saldo:N2}",
+                tasa is not null && porPagar.Any(i => i.Moneda == "US$" && i.Importe != 0m)
+                    ? $"Referencial · BCV {tasa.Valor:N4} del {tasa.Fecha:dd/MM/yyyy}"
+                    : "Por cobrar menos por pagar"));
+        return indicadores;
     }
 
     private static IReadOnlyList<Indicador> CalcularInventario()
@@ -223,7 +233,8 @@ public sealed class ModuloDashboardViewModel : ViewModelBase, IRecargable
 
         var servicioEntradas = new EntradasInventarioService(
             entradas, DataSourceFactory.CrearProveedores(), facturas, inventario,
-            new CuentasPorPagarService(facturas, banco, sesion), sesion);
+            new CuentasPorPagarService(facturas, banco, sesion, DataSourceFactory.CrearTasasCambio(),
+                DataSourceFactory.CrearAbonosProveedor()), sesion);
 
         var servicioSalidas = new SalidasInventarioService(salidas, inventario, sesion);
 

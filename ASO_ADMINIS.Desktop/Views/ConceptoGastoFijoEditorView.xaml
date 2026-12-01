@@ -1,0 +1,24 @@
+<UserControl x:Class="ASO_ADMINIS.Desktop.Views.ConceptoGastoFijoEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ASO_ADMINIS.Desktop.Controls">
+  <StackPanel>
+    <controls:FormField Etiqueta="Concepto a gestionar">
+      <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Conceptos}"
+                DisplayMemberPath="Nombre" SelectedItem="{Binding Seleccionado}" />
+    </controls:FormField>
+    <controls:FormField Etiqueta="Nombre">
+      <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="200"
+               Text="{Binding Borrador.Nombre, UpdateSourceTrigger=PropertyChanged}" />
+    </controls:FormField>
+    <controls:FormField Etiqueta="Categoría">
+      <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="60"
+               Text="{Binding Borrador.Categoria, UpdateSourceTrigger=PropertyChanged}" />
+    </controls:FormField>
+    <controls:FormField Etiqueta="Beneficiario (opcional)">
+      <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="120"
+               Text="{Binding Borrador.Beneficiario, UpdateSourceTrigger=PropertyChanged}" />
+    </controls:FormField>
+    <CheckBox Content="Activo" IsChecked="{Binding Borrador.Activo}" />
+  </StackPanel>
+</UserControl>

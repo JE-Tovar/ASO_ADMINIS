@@ -8,6 +8,10 @@
              d:DesignWidth="460">
 
   <StackPanel>
+    <controls:FormField Etiqueta="Moneda de la factura">
+      <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Monedas}"
+                DisplayMemberPath="Texto" SelectedItem="{Binding Moneda}" />
+    </controls:FormField>
     <controls:FormField Etiqueta="Proveedor">
       <ComboBox Style="{StaticResource FormComboBoxStyle}"
                 ItemsSource="{Binding Proveedores}"

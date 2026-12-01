@@ -7,6 +7,9 @@
              mc:Ignorable="d"
              d:DesignHeight="640" d:DesignWidth="1100">
 
+  <UserControl.Resources>
+    <BooleanToVisibilityConverter x:Key="VisibilidadGastosFijos" />
+  </UserControl.Resources>
   <Grid Style="{StaticResource PantallaPlenaStyle}">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
@@ -47,6 +50,10 @@
               <ComboBoxItem Content="En US$" />
               <ComboBoxItem Content="Anulados" />
             </controls:FiltroDropdown>
+            <ComboBox Style="{StaticResource FormComboBoxStyle}" MinWidth="160" Margin="0,0,12,0"
+                      ItemsSource="{Binding ConceptosHistorial}" DisplayMemberPath="Nombre"
+                      SelectedValuePath="Id" SelectedValue="{Binding ConceptoHistorialId}"
+                      Visibility="{Binding EsGastoFijo, Converter={StaticResource VisibilidadGastosFijos}}" />
           </WrapPanel>
 
           <TextBlock Grid.Row="0" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
@@ -57,6 +64,9 @@
                       Margin="0,12,0,0">
             <Button Content="Registrar gasto" Style="{StaticResource PrimaryButtonStyle}"
                     Command="{Binding AgregarCommand}" />
+            <Button Content="Gestionar conceptos" Style="{StaticResource SecondaryButtonStyle}"
+                    Margin="8,0,0,0" Command="{Binding GestionarConceptosCommand}"
+                    Visibility="{Binding EsGastoFijo, Converter={StaticResource VisibilidadGastosFijos}}" />
             <Button Content="Anular" Style="{StaticResource SecondaryButtonStyle}"
                     Foreground="{DynamicResource DangerTextBrush}"
                     Command="{Binding AnularCommand}" />

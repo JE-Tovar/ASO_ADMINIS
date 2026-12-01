@@ -227,6 +227,8 @@ public sealed class EmisorFiscalSimulado : IEmisorFiscal
         {
             sb.AppendLine($"{l.Codigo} {l.Descripcion}");
             sb.AppendLine($"   {l.Cantidad:#,0.###} {l.PresentacionNombre} x {l.PrecioUnitario:N2}  ({Alicuotas.Marca(l.Alicuota)}) {l.Monto,12:N2}");
+            if (l.DescuentoBs > 0)
+                sb.AppendLine($"   Descuento aplicado: Bs. {l.DescuentoBs:N2}");
         }
         sb.AppendLine("----------------------------------------");
         if (d.MontoExento != 0) sb.AppendLine($"Exento (E)                 {d.MontoExento,12:N2}");

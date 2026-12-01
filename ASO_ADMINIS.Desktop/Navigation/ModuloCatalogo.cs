@@ -86,6 +86,10 @@ public static class ModuloCatalogo
                     "Saldos de facturas a crédito, vencimientos, recibos y estado de cuenta.", Iconos.CuentasPorPagar),
                 new Submodulo("Finanzas.GastosVarios", "Gastos varios",
                     "Pagos que no son a proveedores: servicios, alquiler, fletes, limpieza…", Iconos.Finanzas),
+                new Submodulo("Finanzas.GastosFijos", "Gastos fijos",
+                    "Conceptos recurrentes e historial de pagos.", Iconos.Finanzas),
+                new Submodulo("Finanzas.Cashea", "Cashea",
+                    "Saldos por venta, liquidaciones y ajustes confirmados.", Iconos.Finanzas),
                 new Submodulo("Finanzas.Banco", "Banco",
                     "Estado de la cuenta según lo cobrado y pagado en la aplicación.", Iconos.Banco),
                 new Submodulo("Finanzas.Proveedores", "Proveedores",
@@ -114,7 +118,7 @@ public static class ModuloCatalogo
             [
                 new Submodulo("Reportes.Ventas", "Ventas",
                     "Ventas registradas en el período, con totales y gráficos.", Iconos.Ventas),
-                new Submodulo("Reportes.Gastos", "Gastos",
+                new Submodulo("Reportes.Gastos", "Libro de gastos",
                     "Pagos a proveedores y gastos varios del período, en Bs, con totales y gráficos.", Iconos.Reportes),
                 new Submodulo("Reportes.LibroVentas", "Libro de ventas",
                     "Libro fiscal del período (mes o quincena), exportable para el contador.", Iconos.CuentasPorPagar)

@@ -30,6 +30,7 @@ public sealed class FacturaProveedorEditorViewModel : CrudEditorViewModelBase<Fa
         FechaEmision = original.FechaEmision == default ? DateTime.Today : original.FechaEmision;
         FechaVencimiento = original.FechaVencimiento ?? DateTime.Today.AddDays(30);
         Monto = original.Monto == 0 ? string.Empty : original.Monto.ToString("0.##");
+        Moneda = Monedas.FirstOrDefault(m => m.Valor == original.MonedaDeuda);
 
         ProveedorSeleccionado = Proveedores.FirstOrDefault(p => p.Id == original.ProveedorId);
     }
@@ -40,6 +41,9 @@ public sealed class FacturaProveedorEditorViewModel : CrudEditorViewModelBase<Fa
     public override double AnchoEditor => Ancho.Estandar;
 
     public IReadOnlyList<Proveedor> Proveedores { get; }
+    public IReadOnlyList<OpcionMonedaGasto> Monedas { get; } =
+        [new(MonedaGasto.Bs, "Bolívares (Bs)"), new(MonedaGasto.Usd, "Dólares (US$)")];
+    public OpcionMonedaGasto? Moneda { get; set; }
 
     private Proveedor? _proveedorSeleccionado;
     public Proveedor? ProveedorSeleccionado
@@ -107,6 +111,7 @@ public sealed class FacturaProveedorEditorViewModel : CrudEditorViewModelBase<Fa
         factura.FechaEmision = FechaEmision;
         factura.FechaVencimiento = FechaVencimiento;
         factura.Monto = decimal.TryParse(Monto, out var monto) ? monto : 0m;
+        factura.MonedaDeuda = Moneda?.Valor;
 
         return factura;
     }

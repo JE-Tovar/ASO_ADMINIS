@@ -214,8 +214,8 @@
               <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
             <WrapPanel Grid.Row="0" Grid.Column="0" VerticalAlignment="Center">
@@ -224,7 +224,7 @@
             </WrapPanel>
 
             <TextBlock Grid.Row="0" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
-                       Text="{Binding ResumenDisponible}" FontSize="{StaticResource FsBody}"
+                       Text="{Binding ResumenDisponible}" FontSize="{StaticResource FsBody}" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextSecondaryBrush}" />
 
             <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal"

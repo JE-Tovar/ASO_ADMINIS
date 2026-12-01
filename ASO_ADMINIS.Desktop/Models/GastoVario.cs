@@ -68,6 +68,8 @@ public class GastoVario : IEntidad<int>, IDeOrganizacion, IConVersion
 
     /// <summary>Tasa BCV usada para pasar a Bs (1 si se pagó en Bs). Snapshot.</summary>
     public decimal TasaCambio { get; set; } = 1m;
+    public decimal? TasaBcvPago { get; set; }
+    public int? ConceptoGastoFijoId { get; set; }
 
     /// <summary>Equivalente en Bs con la tasa del registro. Snapshot; es lo que suma el reporte.</summary>
     public decimal MontoBs { get; set; }

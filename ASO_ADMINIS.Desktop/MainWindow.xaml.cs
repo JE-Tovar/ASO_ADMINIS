@@ -215,6 +215,8 @@ public partial class MainWindow : Window
             ["Finanzas.CuentasPorPagar"] = (m, s) => new CuentasPorPagarViewModel(m, s),
             ["Finanzas.CuentasPorCobrar"] = (m, s) => new CuentasPorCobrarViewModel(m, s),
             ["Finanzas.GastosVarios"] = (m, s) => new GastosVariosViewModel(m, s),
+            ["Finanzas.GastosFijos"] = (m, s) => new GastosVariosViewModel(m, s),
+            ["Finanzas.Cashea"] = (m, s) => new CasheaViewModel(m, s),
             ["Finanzas.Banco"] = (m, s) => new BancoViewModel(m, s),
             ["Finanzas.Proveedores"] = (m, s) => new ProveedoresViewModel(m, s),
 

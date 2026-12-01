@@ -37,7 +37,8 @@ public enum MetodoPago
     PagoMovil,
     Transferencia,
     Zelle,
-    Otro
+    Otro,
+    Cashea
 }
 
 /// <summary>
@@ -75,6 +76,9 @@ public class Venta : IEntidad<int>, IDeOrganizacion
 
     /// <summary>Fecha límite elegida al emitir una factura a crédito.</summary>
     public DateTime? FechaVencimientoCredito { get; set; }
+    public DateTime? FechaPrimeraCuota { get; set; }
+    public int NumeroCuotas { get; set; } = 1;
+    public FrecuenciaCuotas FrecuenciaCuotas { get; set; }
 
     /// <summary>Fecha y hora de emisión.</summary>
     public DateTime Fecha { get; set; }
@@ -112,6 +116,15 @@ public class Venta : IEntidad<int>, IDeOrganizacion
 
     /// <summary>Bs por US$ al momento de emitir, snapshot.</summary>
     public decimal TasaCambioUsada { get; set; }
+    public decimal DescuentoGeneralPorcentaje { get; set; }
+    public decimal DescuentoAutomaticoPorcentaje { get; set; }
+    public int? DescuentoAprobadoPorId { get; set; }
+    public string DescuentoAprobadoPor { get; set; } = string.Empty;
+    public DateTime? DescuentoAprobadoFecha { get; set; }
+    internal ASO_ADMINIS.Desktop.Services.AprobacionDescuento? AprobacionDescuento { get; set; }
+    public decimal DescuentoTotalBs => Lineas.Sum(l => l.DescuentoBs);
+
+    public string TasaBcvTexto => TasaCambioUsada > 0 ? TasaCambioUsada.ToString("N4") : "—";
 
     public List<VentaLinea> Lineas { get; set; } = [];
     public List<VentaPago> Pagos { get; set; } = [];
@@ -259,6 +272,7 @@ public class Venta : IEntidad<int>, IDeOrganizacion
         MetodoPago.PagoMovil => "Pago móvil",
         MetodoPago.Transferencia => "Transferencia",
         MetodoPago.Zelle => "Zelle",
+        MetodoPago.Cashea => "Cashea",
         _ => "Otro"
     };
 
@@ -314,6 +328,10 @@ public class VentaLinea
 
     /// <summary>Cantidad × precio unitario (Bs, sin IVA).</summary>
     public decimal Monto { get; set; }
+    public decimal DescuentoPorcentaje { get; set; }
+    public decimal DescuentoBs { get; set; }
+    public int? RenglonFactura { get; set; }
+    public string DescuentoTexto => DescuentoBs > 0 ? DescuentoBs.ToString("N2") : string.Empty;
 
     public decimal Iva { get; set; }
 

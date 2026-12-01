@@ -58,7 +58,8 @@ public sealed class EntradasViewModel : PantallaCrudViewModel<EntradaInventario,
                                      DataSourceFactory.CrearCuentasBancarias(), sesion);
 
         _servicio = new EntradasInventarioService(entradas, _proveedores, facturas, _inventario,
-                                                  new CuentasPorPagarService(facturas, banco, sesion),
+                                                  new CuentasPorPagarService(facturas, banco, sesion, DataSourceFactory.CrearTasasCambio(),
+                                                      DataSourceFactory.CrearAbonosProveedor()),
                                                   sesion);
 
         CambiarFiltroCommand = new RelayCommand<string>(filtro =>

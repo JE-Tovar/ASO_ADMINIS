@@ -61,7 +61,8 @@ public sealed class BancoService
 
     public bool PuedeDesconciliar(MovimientoBanco m) => m.Estado == EstadoMovimientoBanco.Conciliado;
 
-    public bool PuedeAnular(MovimientoBanco m) => m.Estado != EstadoMovimientoBanco.Anulado;
+    public bool PuedeAnular(MovimientoBanco m) => m.Estado != EstadoMovimientoBanco.Anulado &&
+        m.Origen is not (OrigenMovimiento.ReembolsoVenta or OrigenMovimiento.LiquidacionCashea or OrigenMovimiento.AbonoProveedor);
 
     // --- Catálogo de cuentas ---
 
@@ -151,28 +152,9 @@ public sealed class BancoService
     // --- Asientos que nacen de un documento ---
 
     /// <summary>
-    /// Salida por el pago de una factura de proveedor. Lo llama
-    /// <see cref="CuentasPorPagarService.RegistrarPago"/> en la misma operación que marca la
-    /// factura como pagada: el usuario no teclea nada aquí.
-    ///
-    /// No valida <c>_sesion.Puede</c> aquí adentro a propósito (composición, no doble chequeo):
-    /// el permiso ya lo exigió el servicio que llama (<c>Finanzas.Pagar</c>), que es justamente
-    /// el reparto de roles documentado más arriba.
-    /// </summary>
-    public MovimientoBanco RegistrarPagoProveedor(FacturaProveedor factura, AsientoBanco datos, int usuarioId)
-        => Asentar(TipoMovimientoBanco.Salida,
-                   factura.Monto,
-                   $"Pago factura Nº {factura.NumeroDocumento} — {factura.ProveedorNombre}",
-                   CategoriaMovimiento.PagoProveedor,
-                   OrigenMovimiento.FacturaProveedor,
-                   factura.Id,
-                   datos,
-                   usuarioId);
-
-    /// <summary>
     /// Asiento de un gasto vario pagado desde una cuenta. Lo escribe
     /// <see cref="GastosVariosService.Registrar"/>; mismo criterio de permisos que
-    /// <see cref="RegistrarPagoProveedor"/> (lo exige el servicio que llama).
+    /// <see cref="RegistrarAbonoProveedor"/> (lo exige el servicio que llama).
     /// </summary>
     public MovimientoBanco RegistrarGastoVario(GastoVario gasto, AsientoBanco datos, int usuarioId)
         => Asentar(TipoMovimientoBanco.Salida,
@@ -183,6 +165,22 @@ public sealed class BancoService
                    gasto.Id,
                    datos,
                    usuarioId);
+
+    internal void RegistrarAbonoProveedor(AbonoProveedor abono, FacturaProveedor factura) =>
+        Asentar(TipoMovimientoBanco.Salida, abono.MontoPago,
+            $"{abono.Numero} · factura {factura.NumeroDocumento} · {factura.ProveedorNombre}",
+            CategoriaMovimiento.PagoProveedor, OrigenMovimiento.AbonoProveedor, abono.Id,
+            new AsientoBanco(abono.CuentaId, abono.Fecha, abono.Referencia), abono.UsuarioId);
+
+    internal void RegistrarReembolso(ReembolsoVenta r) =>
+        Asentar(TipoMovimientoBanco.Salida, r.Monto, $"Reembolso {r.Numero}",
+            CategoriaMovimiento.ReembolsoVenta, OrigenMovimiento.ReembolsoVenta, r.Id,
+            new AsientoBanco(r.CuentaId!.Value, r.Fecha, r.Referencia), r.UsuarioId);
+
+    internal void RegistrarLiquidacionCashea(MovimientoCashea m) =>
+        Asentar(TipoMovimientoBanco.Entrada, m.NetoBancoBs, $"Liquidación Cashea · {m.Referencia}",
+            CategoriaMovimiento.LiquidacionCashea, OrigenMovimiento.LiquidacionCashea, m.Id,
+            new AsientoBanco(m.CuentaId!.Value, m.Fecha, m.Referencia), m.UsuarioId);
 
     /// <summary>Entrada bancaria de un recibo de cobranza. El recibo ya tiene Id al llamarlo.</summary>
     public MovimientoBanco RegistrarCobroCliente(CobroCliente cobro, CuentaPorCobrar cuenta, int usuarioId)
@@ -222,9 +220,12 @@ public sealed class BancoService
     /// </summary>
     public void AnularDerivados(OrigenMovimiento origen, int origenId, string motivo)
     {
-        foreach (var asiento in _movimientos.GetByOrigen(origen, origenId)
-                                            .Where(m => m.Estado != EstadoMovimientoBanco.Anulado)
-                                            .ToList())
+        var asientos = _movimientos.GetByOrigen(origen, origenId)
+                                   .Where(m => m.Estado != EstadoMovimientoBanco.Anulado).ToList();
+        if (asientos.Any(m => m.Estado == EstadoMovimientoBanco.Conciliado))
+            throw new InvalidOperationException("Desconcilie el movimiento bancario antes de anular el gasto.");
+
+        foreach (var asiento in asientos)
             AnularUno(asiento, motivo);
     }
 
@@ -304,7 +305,7 @@ public sealed class BancoService
 
         // Sin conversión de moneda: mover Bs a una cuenta en USD daría un saldo que no significa
         // nada. PROVISIONAL hasta que se defina la tasa con el socio.
-        if (!string.Equals(origen.Moneda.Trim(), destino.Moneda.Trim(), StringComparison.OrdinalIgnoreCase))
+        if (ImportesPorMoneda.Normalizar(origen.Moneda) != ImportesPorMoneda.Normalizar(destino.Moneda))
             throw new InvalidOperationException(
                 $"No se puede transferir entre cuentas de distinta moneda ({origen.Moneda} y {destino.Moneda}).");
 
@@ -406,6 +407,8 @@ public sealed class BancoService
     /// </summary>
     public MovimientoBanco Anular(MovimientoBanco movimiento, string motivo)
     {
+        if (movimiento.Origen is OrigenMovimiento.ReembolsoVenta or OrigenMovimiento.LiquidacionCashea or OrigenMovimiento.AbonoProveedor)
+            throw new InvalidOperationException("Este asiento se gestiona desde la operación que lo originó.");
         if (!PuedeAnular(movimiento))
             throw new InvalidOperationException("Este movimiento ya está anulado.");
 
@@ -467,14 +470,15 @@ public sealed class BancoService
     }
 
     /// <summary>
-    /// Dinero disponible en todas las cuentas activas. Es la cifra del dashboard de Finanzas, y
-    /// no debe confundirse con el "Saldo neto" de al lado: aquel es por cobrar menos por pagar,
-    /// o sea la diferencia entre dos deudas, no dinero que se pueda gastar hoy.
-    ///
-    /// PROVISIONAL: suma monedas distintas sin convertir, porque no hay tasa de cambio. Mientras
-    /// solo haya cuentas en bolívares la cifra es correcta.
+    /// Saldo de libro de las cuentas activas, agrupado en su moneda de origen.
     /// </summary>
-    public decimal DisponibleTotal() => _cuentas.GetActivas().Sum(c => SaldoDeLibro(c.Id));
+    public IReadOnlyList<ImporteMoneda> DisponiblePorMoneda()
+    {
+        var efectos = _movimientos.GetAll().Where(m => m.Estado != EstadoMovimientoBanco.Anulado)
+            .GroupBy(m => m.CuentaId).ToDictionary(g => g.Key, g => g.Sum(m => m.Efecto));
+        return ImportesPorMoneda.Agrupar(_cuentas.GetActivas().Select(c =>
+            new ImporteMoneda(ImportesPorMoneda.Normalizar(c.Moneda), c.SaldoInicial + efectos.GetValueOrDefault(c.Id))));
+    }
 
     private CuentaBancaria ExigirCuentaActiva(int cuentaId)
     {

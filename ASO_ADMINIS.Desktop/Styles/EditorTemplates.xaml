@@ -1,7 +1,157 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:vm="clr-namespace:ASO_ADMINIS.Desktop.ViewModels"
-                    xmlns:views="clr-namespace:ASO_ADMINIS.Desktop.Views">
+                    xmlns:views="clr-namespace:ASO_ADMINIS.Desktop.Views"
+                    xmlns:controls="clr-namespace:ASO_ADMINIS.Desktop.Controls">
+
+  <DataTemplate DataType="{x:Type vm:AplicarSaldoClienteEditorViewModel}">
+    <StackPanel>
+      <controls:FormField Etiqueta="Factura que recibe el saldo">
+        <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Destinos}"
+                  DisplayMemberPath="Texto" SelectedItem="{Binding Destino}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Importe en Bs" Ayuda="{Binding DisponibleTexto}">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Monto, UpdateSourceTrigger=PropertyChanged}" />
+      </controls:FormField>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:AbonoProveedorEditorViewModel}">
+    <StackPanel>
+      <StackPanel.Resources>
+        <BooleanToVisibilityConverter x:Key="MostrarConfirmacionMoneda" />
+      </StackPanel.Resources>
+      <TextBlock Text="{Binding SaldoTexto}" Style="{StaticResource CardTitleStyle}" />
+      <StackPanel Visibility="{Binding RequiereConfirmacion, Converter={StaticResource MostrarConfirmacionMoneda}}">
+        <controls:FormField Etiqueta="Moneda de la factura anterior">
+          <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Monedas}"
+                    DisplayMemberPath="Texto" SelectedItem="{Binding Moneda}" />
+        </controls:FormField>
+        <CheckBox Content="Confirmo la moneda de esta factura" IsChecked="{Binding MonedaConfirmada}" />
+      </StackPanel>
+      <controls:FormField Etiqueta="Cuenta de pago">
+        <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Cuentas}"
+                  DisplayMemberPath="NombreConMoneda" SelectedItem="{Binding Cuenta}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Fecha valor">
+        <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding Fecha}" />
+      </controls:FormField>
+      <CheckBox Content="Saldar el importe pendiente" IsChecked="{Binding Saldar}" Margin="0,6,0,0" />
+      <controls:FormField Etiqueta="Importe en la moneda de la cuenta">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" IsEnabled="{Binding AdmiteImporte}"
+                 Text="{Binding Monto, UpdateSourceTrigger=PropertyChanged}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Referencia (opcional)">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Referencia}" MaxLength="60" />
+      </controls:FormField>
+      <TextBlock Text="{Binding VistaPrevia}" TextWrapping="Wrap" Margin="0,8,0,0" />
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:HistorialAbonosProveedorViewModel}">
+    <StackPanel>
+      <Button Content="Anular abono" Command="{Binding AnularAbonoCommand}" HorizontalAlignment="Left"
+              Style="{StaticResource SecondaryButtonStyle}" />
+      <DataGrid Style="{StaticResource DataGridStyle}" AutoGenerateColumns="False" IsReadOnly="True"
+                ItemsSource="{Binding Abonos}" SelectedItem="{Binding Seleccionado}" MaxHeight="360" Margin="0,8,0,0">
+        <DataGrid.Columns>
+          <controls:ColumnaTexto Header="Abono" Binding="{Binding Numero}" Width="*" />
+          <controls:ColumnaTexto Header="Fecha" Binding="{Binding Fecha, StringFormat=dd/MM/yyyy}" Width="*" />
+          <controls:ColumnaTexto Header="Cuenta" Binding="{Binding CuentaNombre}" Width="*" />
+          <controls:ColumnaTexto Header="Referencia" Binding="{Binding Referencia}" Width="*" />
+          <controls:ColumnaNumero Header="Pago" Binding="{Binding PagoTexto}" Width="*" />
+          <controls:ColumnaNumero Header="Aplicado" Binding="{Binding AplicadoTexto}" Width="*" />
+          <controls:ColumnaNumero Header="Tasa BCV" Binding="{Binding TasaBcv, StringFormat=N4}" Width="*" />
+          <controls:ColumnaTexto Header="Estado" Binding="{Binding EstadoTexto}" Width="*" />
+          <controls:ColumnaTexto Header="Motivo de anulación" Binding="{Binding MotivoAnulacion}" Width="2*" />
+        </DataGrid.Columns>
+      </DataGrid>
+      <controls:Dato Etiqueta="Fecha del pago histórico" Valor="{Binding PagoHistoricoTexto}" />
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:OperacionVentaEditorViewModel}">
+    <StackPanel>
+      <StackPanel.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleOperacion" />
+      </StackPanel.Resources>
+      <TextBlock Text="{Binding Documento, StringFormat='Documento {0}'}" Style="{StaticResource CardTitleStyle}" />
+      <controls:FormField Etiqueta="Nota de crédito" Visibility="{Binding EsAjuste, Converter={StaticResource VisibleOperacion}}">
+        <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Notas}"
+                  DisplayMemberPath="NumeroFiscalTexto" SelectedItem="{Binding Nota}" />
+      </controls:FormField>
+      <TextBlock Text="{Binding DisponibleTexto}" Margin="0,4,0,8" />
+      <controls:FormField Etiqueta="Fecha">
+        <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding Fecha}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Moneda" Visibility="{Binding EsReembolso, Converter={StaticResource VisibleOperacion}}">
+        <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Monedas}"
+                  DisplayMemberPath="Texto" SelectedItem="{Binding Moneda}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Monto en la moneda de la operación">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Monto, UpdateSourceTrigger=PropertyChanged}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Comisión (Bs)" Visibility="{Binding EsLiquidacion, Converter={StaticResource VisibleOperacion}}">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Comision, UpdateSourceTrigger=PropertyChanged}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Caja o cuenta" Visibility="{Binding PideCuenta, Converter={StaticResource VisibleOperacion}}">
+        <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Cuentas}"
+                  DisplayMemberPath="Texto" SelectedItem="{Binding Cuenta}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Referencia">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="60" Text="{Binding Referencia, UpdateSourceTrigger=PropertyChanged}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Motivo" Visibility="{Binding EsReembolso, Converter={StaticResource VisibleOperacion}}">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="500" Text="{Binding Motivo, UpdateSourceTrigger=PropertyChanged}" />
+      </controls:FormField>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:ReembolsosDetalleViewModel}">
+    <StackPanel>
+      <TextBlock Text="{Binding DisponibleTexto}" Style="{StaticResource CardTitleStyle}" />
+      <WrapPanel Margin="0,8,0,8">
+        <Button Content="Registrar reembolso" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RegistrarCommand}" />
+        <Button Content="Anular reembolso" Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Command="{Binding AnularCommand}" />
+      </WrapPanel>
+      <DataGrid Style="{StaticResource DataGridStyle}" ItemsSource="{Binding Items}"
+                SelectedItem="{Binding Seleccionado}" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="350">
+        <DataGrid.Columns>
+          <controls:ColumnaTexto Header="Número" Binding="{Binding Numero}" Width="*" />
+          <controls:ColumnaTexto Header="Fecha" Binding="{Binding Fecha, StringFormat=dd/MM/yyyy}" Width="*" />
+          <controls:ColumnaTexto Header="Moneda" Binding="{Binding Moneda}" Width="*" />
+          <controls:ColumnaNumero Header="Importe" Binding="{Binding Monto, StringFormat=N2}" Width="*" />
+          <controls:ColumnaNumero Header="Equivalente (Bs)" Binding="{Binding MontoBs, StringFormat=N2}" Width="*" />
+          <controls:ColumnaTexto Header="Motivo" Binding="{Binding Motivo}" Width="2*" />
+          <controls:ColumnaTexto Header="Motivo de anulación" Binding="{Binding MotivoAnulacion}" Width="2*" />
+        </DataGrid.Columns>
+      </DataGrid>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:ReglaDescuentoEditorViewModel}">
+    <StackPanel>
+      <controls:FormField Etiqueta="Medio de pago">
+        <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Metodos}"
+                  DisplayMemberPath="Texto" SelectedItem="{Binding Metodo}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Descuento (%)" Ayuda="Ingrese 0 para desactivar la regla.">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Porcentaje, UpdateSourceTrigger=PropertyChanged}" />
+      </controls:FormField>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:ArticuloDetalleViewModel}">
+    <StackPanel>
+      <Image Source="{Binding Imagen}" MaxHeight="280" HorizontalAlignment="Left" />
+      <controls:Dato Etiqueta="Código" Valor="{Binding Documento.Codigo}" />
+      <controls:Dato Etiqueta="Descripción" Valor="{Binding Documento.Descripcion}" />
+      <controls:Dato Etiqueta="Existencia" Valor="{Binding Documento.ExistenciaTexto}" />
+      <controls:Dato Etiqueta="Último costo unitario (US$)" Valor="{Binding Documento.UltimoCostoUnitarioUsdTexto}" />
+      <controls:Dato Etiqueta="Precio (US$)" Valor="{Binding Documento.PrecioVentaTexto}" />
+      <controls:Dato Etiqueta="Precio (Bs)" Valor="{Binding Documento.PrecioVentaBsTexto}" />
+    </StackPanel>
+  </DataTemplate>
 
   <!-- Cada editor CRUD aporta un UserControl de formulario; CrudEditorWindow los aloja
        a través de DataTemplate implícitos declarados aquí, sin conocer la entidad concreta.
@@ -60,6 +210,10 @@
 
   <DataTemplate DataType="{x:Type vm:GastoVarioEditorViewModel}">
     <views:GastoVarioEditorView />
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:ConceptoGastoFijoEditorViewModel}">
+    <views:ConceptoGastoFijoEditorView />
   </DataTemplate>
 
   <DataTemplate DataType="{x:Type vm:FacturaProveedorEditorViewModel}">

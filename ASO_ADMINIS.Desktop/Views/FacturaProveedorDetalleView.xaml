@@ -24,6 +24,9 @@
       <controls:Dato Etiqueta="Nº de documento" Valor="{Binding Documento.NumeroDocumento}" Margin="0,0,16,0" />
       <controls:Dato Etiqueta="Emisión" Valor="{Binding EmisionTexto}" Margin="0,0,16,0" />
       <controls:Dato Etiqueta="Vencimiento" Valor="{Binding Documento.VencimientoTexto}" Margin="0,0,16,0" />
+      <controls:Dato Etiqueta="Moneda" Valor="{Binding Documento.MonedaDeudaTexto}" Margin="0,0,16,0" />
+      <controls:Dato Etiqueta="Pagado" Valor="{Binding Documento.PagadoTexto}" Margin="0,0,16,0" />
+      <controls:Dato Etiqueta="Saldo" Valor="{Binding Documento.SaldoTexto}" Margin="0,0,16,0" />
     </UniformGrid>
     <controls:Dato Etiqueta="Descripción" Valor="{Binding Documento.Descripcion}" />
 

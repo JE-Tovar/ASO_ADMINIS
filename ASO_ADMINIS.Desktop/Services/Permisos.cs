@@ -49,6 +49,7 @@ public static class Permisos
     public static class GastosVarios
     {
         public const string Crear = "GastosVarios.Crear";
+        public const string GestionarConceptos = "GastosFijos.GestionarConceptos";
     }
 
     /// <summary>
@@ -60,6 +61,7 @@ public static class Permisos
     {
         public const string Cobrar = "CuentasPorCobrar.Cobrar";
         public const string AnularCobro = "CuentasPorCobrar.AnularCobro";
+        public const string AplicarSaldo = "CuentasPorCobrar.AplicarSaldo";
     }
 
     public static class Banco
@@ -125,6 +127,8 @@ public static class Permisos
         public const string VenderACredito = "Ventas.VenderACredito";
 
         public const string NotaCredito = "Ventas.NotaCredito";
+        public const string Reembolsar = "Ventas.Reembolsar";
+        public const string ConciliarCashea = "Ventas.ConciliarCashea";
         public const string NotaDebito = "Ventas.NotaDebito";
 
         /// <summary>Registrar documentos en papel de contingencia y transmitirlos después.</summary>

@@ -324,6 +324,30 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
     }
 
     [FactSql]
+    public void La_foto_se_lee_por_separado_y_se_puede_reemplazar_y_quitar()
+    {
+        var articulos = new SqlArticuloDataSource();
+        var articulo = articulos.Add(new Articulo
+        {
+            Codigo = $"F-{Guid.NewGuid():N}"[..18],
+            Descripcion = "Artículo con foto",
+            CambiarFoto = true,
+            FotoPendiente = [1, 2, 3]
+        });
+
+        var copia = articulos.GetById(articulo.Id)!;
+        Assert.Null(copia.FotoPendiente);
+        Assert.Equal(new byte[] { 1, 2, 3 }, articulos.LeerFoto(articulo.Id));
+        copia.CambiarFoto = true;
+        copia.FotoPendiente = [4, 5];
+        articulos.Update(copia);
+        Assert.Equal(new byte[] { 4, 5 }, articulos.LeerFoto(articulo.Id));
+        copia.FotoPendiente = null;
+        articulos.Update(copia);
+        Assert.Null(articulos.LeerFoto(articulo.Id));
+    }
+
+    [FactSql]
     public void La_exportacion_portable_trae_todas_las_tablas_con_sus_renglones()
     {
         var carpeta = Path.Combine(Path.GetTempPath(), "aso-pruebas", Guid.NewGuid().ToString("N"));
@@ -340,6 +364,14 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
             Assert.Equal(db.Proveedores.IgnoreQueryFilters().Count(), tablas.GetProperty("Proveedores").GetInt32());
             Assert.Contains(zip.Entries, e => e.FullName == "tablas/Ventas.json");
             Assert.Contains(zip.Entries, e => e.FullName == "tablas/RegistrosAuditoria.json");
+            Assert.Contains(zip.Entries, e => e.FullName == "tablas/GastosVarios.json");
+            Assert.Contains(zip.Entries, e => e.FullName == "tablas/FotosArticulos.json");
+            Assert.Contains(zip.Entries, e => e.FullName == "tablas/ReembolsosVenta.json");
+            Assert.Contains(zip.Entries, e => e.FullName == "tablas/MovimientosCashea.json");
+            Assert.Contains(zip.Entries, e => e.FullName == "tablas/ReglasDescuentoPago.json");
+            Assert.Contains(zip.Entries, e => e.FullName == "tablas/AbonosProveedor.json");
+            Assert.Contains(zip.Entries, e => e.FullName == "tablas/AplicacionesSaldoCliente.json");
+            Assert.Equal(db.ConceptosGastosFijos.IgnoreQueryFilters().Count(), tablas.GetProperty("ConceptosGastosFijos").GetInt32());
 
             // Los renglones (owned) van anidados en su documento.
             using var entradas = System.Text.Json.JsonDocument.Parse(zip.GetEntry("tablas/EntradasInventario.json")!.Open());
@@ -437,6 +469,176 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
     {
         public string Nombre { get; set; } = string.Empty;
         public bool EsUnico { get; set; }
+    }
+
+    [FactSql]
+    public async Task Solo_una_caja_puede_saldar_la_misma_factura_y_se_respeta_la_conciliacion()
+    {
+        var facturas = new SqlFacturaProveedorDataSource();
+        var abonos = new SqlAbonoProveedorDataSource();
+        var cuentas = new SqlCuentaBancariaDataSource();
+        var movimientos = new SqlMovimientoBancoDataSource();
+        var sesion = new SesionTotal();
+        var banco = new BancoService(movimientos, cuentas, sesion);
+        var servicio = new CuentasPorPagarService(facturas, banco, sesion, new SqlTasaCambioDataSource(), abonos);
+        var cuenta = cuentas.Add(new CuentaBancaria
+        {
+            Nombre = $"Abonos {Guid.NewGuid():N}", Moneda = "Bs", FechaApertura = DateTime.Today
+        });
+        var factura = facturas.Add(new FacturaProveedor
+        {
+            NumeroDocumento = Guid.NewGuid().ToString("N"), MonedaDeuda = MonedaGasto.Bs,
+            FechaEmision = DateTime.Today, Monto = 250m
+        });
+        var tareas = Enumerable.Range(1, 2).Select(i => Task.Run(() =>
+        {
+            try
+            {
+                servicio.RegistrarAbono(factura.Id, new AsientoBanco(cuenta.Id, DateTime.Today, $"REF-{i}"),
+                    0m, true, null, 1, factura.Saldo);
+                return true;
+            }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("ya no está pendiente")) { return false; }
+        }));
+        Assert.Single(await Task.WhenAll(tareas), exito => exito);
+        var abono = Assert.Single(servicio.Abonos(factura.Id));
+        var asiento = Assert.Single(movimientos.GetByOrigen(OrigenMovimiento.AbonoProveedor, abono.Id));
+        var conciliado = banco.Conciliar(asiento, 1);
+        Assert.Throws<InvalidOperationException>(() => servicio.AnularAbono(abono.Id, "Prueba", 1));
+        Assert.Equal(EstadoFacturaProveedor.Pagada, facturas.GetById(factura.Id)!.Estado);
+        banco.Desconciliar(conciliado);
+        servicio.AnularAbono(abono.Id, "Prueba", 1);
+        Assert.Equal(250m, facturas.GetById(factura.Id)!.Saldo);
+    }
+
+    [FactSql]
+    public void Una_entrada_de_compra_queda_en_usd_y_su_abono_bloquea_la_anulacion()
+    {
+        var facturas = new SqlFacturaProveedorDataSource();
+        var abonos = new SqlAbonoProveedorDataSource();
+        var cuentas = new SqlCuentaBancariaDataSource();
+        var movimientos = new SqlMovimientoBancoDataSource();
+        var sesion = new SesionTotal();
+        var banco = new BancoService(movimientos, cuentas, sesion);
+        var tasas = new TasasEnMemoria();
+        tasas.Add(new TasaCambio { Fecha = DateTime.Today, Valor = 40m });
+        var pagar = new CuentasPorPagarService(facturas, banco, sesion, tasas, abonos);
+        var entradas = new SqlEntradaInventarioDataSource();
+        var proveedores = new SqlProveedorDataSource();
+        var articulos = new SqlArticuloDataSource();
+        var servicio = new EntradasInventarioService(entradas, proveedores, facturas,
+            new InventarioService(articulos, entradas, new SqlSalidaInventarioDataSource()), pagar, sesion);
+        var proveedor = proveedores.GetAll().FirstOrDefault() ?? proveedores.Add(new Proveedor { Nombre = "Proveedor de prueba" });
+        var articulo = articulos.Add(new Articulo
+        {
+            Codigo = $"A-{Guid.NewGuid():N}"[..18], Descripcion = "Producto para abono"
+        });
+        var entrada = servicio.Registrar(new EntradaInventario
+        {
+            Tipo = TipoEntrada.CompraProveedor, ProveedorId = proveedor.Id, ProveedorNombre = proveedor.Nombre,
+            Fecha = DateTime.Today, FechaVencimiento = DateTime.Today.AddDays(15), NumeroDocumento = Guid.NewGuid().ToString("N"),
+            Lineas = [new EntradaInventarioLinea
+            {
+                ArticuloId = articulo.Id, ArticuloNombre = articulo.Descripcion, Cantidad = 1m, CantidadPresentacion = 1m,
+                Factor = 1m, PrecioUnitario = 10m, Subtotal = 10m
+            }]
+        }, 1);
+        var factura = facturas.GetById(entrada.FacturaProveedorId!.Value)!;
+        Assert.Equal(MonedaGasto.Usd, factura.MonedaDeuda);
+        var cuenta = cuentas.Add(new CuentaBancaria { Nombre = $"Pago {Guid.NewGuid():N}", Moneda = "USD" });
+        pagar.RegistrarAbono(factura.Id, new AsientoBanco(cuenta.Id, DateTime.Today, "AB1"), 2m, false, null, 1);
+
+        Assert.Throws<InvalidOperationException>(() => servicio.Anular(entrada, "Error"));
+        Assert.Equal(EstadoEntrada.Registrada, entradas.GetById(entrada.Id)!.Estado);
+        pagar.AnularAbono(Assert.Single(pagar.Abonos(factura.Id)).Id, "Error", 1);
+        servicio.Anular(entrada, "Error");
+        Assert.Equal(EstadoFacturaProveedor.Anulada, facturas.GetById(factura.Id)!.Estado);
+    }
+
+    [FactSql]
+    public async Task Aplicaciones_simultaneas_no_reutilizan_el_mismo_saldo_a_favor()
+    {
+        var sesion = new SesionTotal();
+        var servicio = ASO_ADMINIS.Desktop.Configuration.DataSourceFactory.CrearServicioCuentasPorCobrar(sesion);
+        var cuentas = new SqlCuentaPorCobrarDataSource();
+        var origen = cuentas.Add(new CuentaPorCobrar
+        {
+            VentaId = -11001, ClienteId = 101, NumeroFactura = "ORIGEN-CONCURRENTE",
+            SaldoBs = -60m, Estado = EstadoCuentaPorCobrar.SaldoAFavor
+        });
+        var destinos = Enumerable.Range(1, 2).Select(i => cuentas.Add(new CuentaPorCobrar
+        {
+            VentaId = -11001 - i, ClienteId = 101, NumeroFactura = $"DESTINO-{i}",
+            SaldoBs = 100m, TotalFacturaBs = 100m, FechaVencimiento = DateTime.Today
+        })).ToList();
+        var tareas = destinos.Select(destino => Task.Run(() =>
+        {
+            try { servicio.AplicarSaldo(origen.Id, destino.Id, 40m, 1); return true; }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("supera el saldo")) { return false; }
+        }));
+        Assert.Single(await Task.WhenAll(tareas), exito => exito);
+        var aplicacion = Assert.Single(servicio.Aplicaciones(origen.Id));
+        Assert.Equal(-20m, cuentas.GetById(origen.Id)!.SaldoBs);
+        servicio.RevertirSaldo(aplicacion.Id, "Prueba", 1);
+        Assert.Equal(-60m, cuentas.GetById(origen.Id)!.SaldoBs);
+        Assert.All(destinos, d => Assert.Equal(100m, cuentas.GetById(d.Id)!.SaldoBs));
+    }
+
+    [FactSql]
+    public void Cashea_y_reembolso_guardan_sus_asientos_y_respetan_el_ambito()
+    {
+        var ventas = new SqlVentaDataSource();
+        var movimientos = new SqlMovimientoBancoDataSource();
+        var sesion = new SesionTotal { CajaActual = bd.Caja };
+        var reembolsos = new SqlReembolsoVentaDataSource();
+        var cashea = new SqlMovimientoCasheaDataSource();
+        var operaciones = ASO_ADMINIS.Desktop.Configuration.DataSourceFactory.CrearOperacionesVenta(sesion);
+        var articulo = new SqlArticuloDataSource().Add(new Articulo
+        {
+            Codigo = $"C-{Guid.NewGuid():N}"[..18], Descripcion = "Servicio de prueba Cashea", Activo = true,
+            Tipo = TipoArticulo.Servicio, PrecioVenta = 10m, Alicuota = TipoAlicuota.Exento
+        });
+        var cuenta = new SqlCuentaBancariaDataSource().Add(new CuentaBancaria
+        {
+            Nombre = $"Cuenta Cashea {Guid.NewGuid():N}", FechaApertura = DateTime.Today, Moneda = "Bs"
+        });
+        var borrador = FacturaDe(articulo.Id);
+        borrador.Pagos[0].MontoBs = 100m;
+        borrador.Pagos.Add(new VentaPago { Metodo = MetodoPago.Cashea, MontoBs = 300m, Referencia = "FIN-01" });
+        var servicio = ServicioDeVentas();
+        var factura = servicio.EmitirFactura(borrador, 1);
+        var nota = servicio.EmitirNotaCredito(factura, [(factura.Lineas[0], 1m)], "Devolución total", 1);
+
+        operaciones.RegistrarCashea(factura.Id, null, DateTime.Today, "LIQ-01", 100m, 5m, cuenta.Id);
+        operaciones.RegistrarCashea(factura.Id, nota.Id, DateTime.Today, "AJ-01", 300m, 0m, null);
+        operaciones.RegistrarReembolso(nota.Id, DateTime.Today, MonedaGasto.Bs, 100m, cuenta.Id, "DEV-01", "Devolución");
+
+        var liquidacion = operaciones.MovimientosCashea(factura.Id).Single(m => m.NotaCreditoId is null);
+        Assert.Equal(95m, Assert.Single(movimientos.GetByOrigen(OrigenMovimiento.LiquidacionCashea, liquidacion.Id)).Monto);
+        var reembolso = Assert.Single(operaciones.Reembolsos(nota.Id));
+        var egreso = Assert.Single(movimientos.GetByOrigen(OrigenMovimiento.ReembolsoVenta, reembolso.Id));
+        Assert.Equal(TipoMovimientoBanco.Salida, egreso.Tipo);
+        Assert.Equal(0m, operaciones.DisponibleReembolso(nota.Id));
+
+        var banco = new BancoService(movimientos, new SqlCuentaBancariaDataSource(), sesion);
+        var conciliado = banco.Conciliar(egreso, 1);
+        Assert.Throws<InvalidOperationException>(() => operaciones.AnularReembolso(reembolso.Id, "Error"));
+        Assert.Null(reembolsos.GetById(reembolso.Id)!.FechaAnulacion);
+        banco.Desconciliar(conciliado);
+        operaciones.AnularReembolso(reembolso.Id, "Error");
+        Assert.Equal(100m, operaciones.DisponibleReembolso(nota.Id));
+
+        Ambito.Fijar(new Organizacion { Id = bd.Organizacion.Id + 1000 });
+        try
+        {
+            Assert.Null(ventas.GetById(factura.Id));
+            Assert.Null(reembolsos.GetById(reembolso.Id));
+            Assert.Null(cashea.GetById(liquidacion.Id));
+        }
+        finally
+        {
+            Ambito.Fijar(bd.Organizacion);
+        }
     }
 
     // ---------------------------------------------------------------- Apoyo

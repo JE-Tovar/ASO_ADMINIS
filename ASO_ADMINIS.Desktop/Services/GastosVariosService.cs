@@ -38,16 +38,42 @@ public sealed class GastosVariosService
     private readonly BancoService _banco;
     private readonly ITasaCambioDataSource _tasas;
     private readonly ISesionActual _sesion;
+    private readonly ICrudDataSource<ConceptoGastoFijo, int>? _conceptos;
 
     public GastosVariosService(IGastoVarioDataSource gastos,
                                BancoService banco,
                                ITasaCambioDataSource tasas,
-                               ISesionActual sesion)
+                               ISesionActual sesion,
+                               ICrudDataSource<ConceptoGastoFijo, int>? conceptos = null)
     {
         _gastos = gastos;
         _banco = banco;
         _tasas = tasas;
         _sesion = sesion;
+        _conceptos = conceptos;
+    }
+
+    public IReadOnlyList<ConceptoGastoFijo> Conceptos() =>
+        _conceptos?.GetAll().OrderBy(c => c.Nombre).ToList() ?? [];
+
+    public void GuardarConcepto(ConceptoGastoFijo concepto)
+    {
+        if (_conceptos is null || !_sesion.Puede(Permisos.GastosVarios.GestionarConceptos))
+            throw new InvalidOperationException("No tienes permiso para gestionar conceptos de gastos fijos.");
+
+        if (string.IsNullOrWhiteSpace(concepto.Nombre) || concepto.Nombre.Length > 200 ||
+            string.IsNullOrWhiteSpace(concepto.Categoria) || concepto.Categoria.Length > 60 ||
+            concepto.Beneficiario.Length > 120)
+            throw new InvalidOperationException("Indique un nombre y una categoría válidos.");
+
+        UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () =>
+        {
+            if (concepto.Id == 0)
+                _conceptos.Add(concepto);
+            else
+                _conceptos.Update(concepto);
+            return true;
+        });
     }
 
     public bool PuedeAnular(GastoVario gasto) => gasto.Estado == EstadoGastoVario.Registrado;
@@ -67,6 +93,12 @@ public sealed class GastosVariosService
     /// </summary>
     public decimal TasaEn(DateTime fecha) => TasaEn(_tasas.GetAll(), fecha);
 
+    public static decimal? TasaAplicable(IEnumerable<TasaCambio> tasas, DateTime fecha) =>
+        tasas.Where(t => t.Valor > 0 && t.Fecha.Date <= fecha.Date)
+             .OrderByDescending(t => t.Fecha).Select(t => (decimal?)t.Valor).FirstOrDefault();
+
+    public decimal? TasaAplicable(DateTime fecha) => TasaAplicable(_tasas.GetAll(), fecha);
+
     public static decimal TasaEn(IEnumerable<TasaCambio> tasas, DateTime fecha)
     {
         var lista = tasas.Where(t => t.Valor > 0).OrderBy(t => t.Fecha).ToList();
@@ -81,7 +113,7 @@ public sealed class GastosVariosService
         if (moneda == MonedaGasto.Bs)
             return (1m, CalculoFiscal.Redondear(monto));
 
-        var tasa = TasaEn(fecha);
+        var tasa = TasaAplicable(fecha) ?? 0m;
         return (tasa, CalculoFiscal.Redondear(monto * tasa));
     }
 
@@ -105,7 +137,7 @@ public sealed class GastosVariosService
             return false;
         }
 
-        if (InventarioService.DescripcionGenerica(gasto.Concepto))
+        if (gasto.ConceptoGastoFijoId is null && InventarioService.DescripcionGenerica(gasto.Concepto))
         {
             error = $"\"{gasto.Concepto.Trim()}\" es muy genérico: diga en qué consistió el gasto.";
             return false;
@@ -117,7 +149,7 @@ public sealed class GastosVariosService
             return false;
         }
 
-        if (gasto.Moneda == MonedaGasto.Usd && TasaEn(gasto.Fecha) <= 0)
+        if (gasto.Moneda == MonedaGasto.Usd && TasaAplicable(gasto.Fecha) is null)
         {
             error = "No hay tasa de cambio BCV registrada para pasar el gasto a bolívares: " +
                     "actualícela en Administración · Organización.";
@@ -163,10 +195,23 @@ public sealed class GastosVariosService
         // Gasto y asiento en Banco, todo o nada; el correlativo bajo el candado de documentos.
         return UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () =>
         {
+        if (gasto.ConceptoGastoFijoId is { } conceptoId)
+        {
+            var concepto = _conceptos?.GetById(conceptoId);
+            if (concepto is not { Activo: true })
+                throw new InvalidOperationException("Seleccione un concepto de gasto fijo activo.");
+            gasto.Concepto = concepto.Nombre;
+            gasto.Categoria = concepto.Categoria;
+            gasto.Beneficiario = concepto.Beneficiario;
+        }
+
         if (!Validar(gasto, out var error))
             throw new InvalidOperationException(error);
 
-        (gasto.TasaCambio, gasto.MontoBs) = Convertir(gasto.Moneda, gasto.Monto, gasto.Fecha);
+        gasto.TasaBcvPago = TasaAplicable(gasto.Fecha);
+        gasto.TasaCambio = gasto.Moneda == MonedaGasto.Bs ? 1m :
+            gasto.TasaBcvPago ?? throw new InvalidOperationException("No hay una tasa BCV aplicable al pago.");
+        gasto.MontoBs = CalculoFiscal.Redondear(gasto.Monto * gasto.TasaCambio);
 
         gasto.CuentaNombre = gasto.CuentaId is { } id
             ? _banco.CuentasActivas().First(c => c.Id == id).NombreConMoneda

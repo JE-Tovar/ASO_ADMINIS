@@ -1,4 +1,5 @@
 using ASO_ADMINIS.Desktop.BD;
+using ASO_ADMINIS.Desktop.Models;
 using ASO_ADMINIS.Desktop.Services;
 
 namespace ASO_ADMINIS.Desktop.Configuration;
@@ -51,6 +52,8 @@ public static class DataSourceFactory
 
     public static IFacturaProveedorDataSource CrearFacturasProveedor() =>
         _facturasProveedor ??= new SqlFacturaProveedorDataSource();
+
+    public static ICrudDataSource<AbonoProveedor, int> CrearAbonosProveedor() => new SqlAbonoProveedorDataSource();
 
     public static ICuentaPorCobrarDataSource CrearCuentasPorCobrar() =>
         _cuentasPorCobrar ??= new SqlCuentaPorCobrarDataSource();
@@ -118,14 +121,22 @@ public static class DataSourceFactory
     public static RespaldoService CrearServicioRespaldos() =>
         new(CrearRespaldos(), OpcionesRespaldo.DeConfiguracion());
 
-    public static CuentasPorCobrarService CrearServicioCuentasPorCobrar()
+    public static CuentasPorCobrarService CrearServicioCuentasPorCobrar(ISesionActual? sesion = null)
     {
-        var sesion = SesionActual.Instancia;
+        sesion ??= SesionActual.Instancia;
         var banco = new BancoService(CrearMovimientosBanco(), CrearCuentasBancarias(), sesion);
         return new CuentasPorCobrarService(CrearCuentasPorCobrar(), CrearCobrosCliente(),
             CrearMovimientosCuentaPorCobrar(), banco, CrearCuentasBancarias(), CrearTurnos(),
-            CrearTasasCambio(), CrearOrganizaciones(), sesion);
+            CrearTasasCambio(), CrearOrganizaciones(), sesion, new SqlAplicacionSaldoClienteDataSource());
     }
+
+    public static TurnosService CrearServicioTurnos(ISesionActual sesion) =>
+        new(CrearTurnos(), CrearVentas(), sesion, CrearCobrosCliente(), new SqlReembolsoVentaDataSource());
+
+    public static OperacionesVentaService CrearOperacionesVenta(ISesionActual sesion) =>
+        new(CrearVentas(), new SqlReembolsoVentaDataSource(), new SqlMovimientoCasheaDataSource(),
+            new BancoService(CrearMovimientosBanco(), CrearCuentasBancarias(), sesion), CrearServicioTurnos(sesion),
+            CrearServicioCuentasPorCobrar(sesion), CrearTasasCambio(), sesion);
 
     /// <summary>El emisor fiscal de esta instalación (ver Services/Fiscal/EmisoresFiscales.cs).</summary>
     public static Services.Fiscal.IEmisorFiscal CrearEmisorFiscal() =>

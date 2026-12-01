@@ -320,7 +320,9 @@ internal static class Escenario
     /// CAJA-01 y su turno ya abierto (sin turno no se factura). Con <paramref name="abrirTurno"/>
     /// en false, la caja queda sin turno.
     /// </summary>
-    public static Montaje Montar(VentasEnMemoria ventas, bool abrirTurno = true, IEmisorFiscal? emisor = null)
+    public static Montaje Montar(VentasEnMemoria ventas, bool abrirTurno = true, IEmisorFiscal? emisor = null,
+        IUsuarioDataSource? usuarios = null, ICrudDataSource<ReglaDescuentoPago, int>? reglas = null,
+        ICrudDataSource<AplicacionSaldoCliente, int>? aplicaciones = null)
     {
         var articulos = new ArticulosEnMemoria();
         var salidas = new SalidasEnMemoria();
@@ -363,7 +365,7 @@ internal static class Escenario
         fuenteOrganizaciones.Add(org);
         var banco = new BancoService(fuenteMovimientosBanco, fuenteCuentasBancarias, sesion);
         var cuentasPorCobrar = new CuentasPorCobrarService(fuenteCuentas, fuenteCobros, fuenteMovimientosCxc,
-            banco, fuenteCuentasBancarias, fuenteTurnos, fuenteTasas, fuenteOrganizaciones, sesion);
+            banco, fuenteCuentasBancarias, fuenteTurnos, fuenteTasas, fuenteOrganizaciones, sesion, aplicaciones);
         var turnos = new TurnosService(fuenteTurnos, ventas, sesion, fuenteCobros);
         if (abrirTurno)
             turnos.Abrir(0m, 0m);
@@ -375,7 +377,8 @@ internal static class Escenario
                                          turno: turnos.TurnoParaFacturar,
                                          clientes: clientes,
                                          rangos: rangos,
-                                         cuentasPorCobrar: cuentasPorCobrar);
+                                         cuentasPorCobrar: cuentasPorCobrar,
+                                         auth: usuarios is null ? null : new AuthService(usuarios), usuarios: usuarios, reglas: reglas);
         return new Montaje(servicio, articulos, salidas, entradas, fuenteClientes, clientes, sesion,
                            fuenteTurnos, turnos, fuenteCuentas, fuenteCobros, fuenteMovimientosCxc,
                            fuenteCuentasBancarias, fuenteMovimientosBanco, fuenteTasas,

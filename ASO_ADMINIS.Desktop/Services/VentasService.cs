@@ -39,6 +39,9 @@ public sealed class VentasService
     private readonly ClientesService? _clientes;
     private readonly IRangoContingenciaDataSource? _rangos;
     private readonly CuentasPorCobrarService? _cuentasPorCobrar;
+    private readonly IAuthService? _auth;
+    private readonly IUsuarioDataSource? _usuarios;
+    private readonly ICrudDataSource<ReglaDescuentoPago, int>? _reglas;
 
     public VentasService(IVentaDataSource ventas,
                          IArticuloDataSource articulos,
@@ -52,7 +55,10 @@ public sealed class VentasService
                          Func<Turno?>? turno = null,
                          ClientesService? clientes = null,
                          IRangoContingenciaDataSource? rangos = null,
-                         CuentasPorCobrarService? cuentasPorCobrar = null)
+                         CuentasPorCobrarService? cuentasPorCobrar = null,
+                         IAuthService? auth = null,
+                         IUsuarioDataSource? usuarios = null,
+                         ICrudDataSource<ReglaDescuentoPago, int>? reglas = null)
     {
         _ventas = ventas;
         _articulos = articulos;
@@ -69,6 +75,52 @@ public sealed class VentasService
         _clientes = clientes;
         _rangos = rangos;
         _cuentasPorCobrar = cuentasPorCobrar;
+        _auth = auth;
+        _usuarios = usuarios;
+        _reglas = reglas;
+    }
+
+    private static bool EsAdministrador(Usuario u, int organizacionId) =>
+        u.OrganizacionId == organizacionId && u.Activo && !u.DebeCambiarPassword &&
+        u.Rol is Rol.AdministradorOrganizacion or Rol.Desarrollador;
+
+    internal AprobacionDescuento AutorizarDescuento(Venta borrador, string nombre, string clave)
+    {
+        var organizacion = Emisora.Id;
+        var usuario = _usuarios?.GetAll().FirstOrDefault(u =>
+            u.NombreUsuario.Equals(nombre.Trim(), StringComparison.OrdinalIgnoreCase) && EsAdministrador(u, organizacion));
+        if (usuario is null || _auth?.ValidarCredenciales(nombre, clave)?.Usuario is not { } verificado ||
+            verificado.Id != usuario.Id || !EsAdministrador(verificado, organizacion))
+            throw new InvalidOperationException("Se requieren credenciales válidas de un administrador de esta organización.");
+
+        return new AprobacionDescuento(borrador, verificado, organizacion);
+    }
+
+    public bool PuedeConfigurarDescuentos => _reglas is not null &&
+        _sesion.UsuarioActual is { } usuario && _organizacion() is { } org && EsAdministrador(usuario, org.Id);
+
+    public IReadOnlyList<ReglaDescuentoPago> ReglasDescuento() => _reglas?.GetAll().ToList() ?? [];
+
+    public void GuardarReglaDescuento(MetodoPago metodo, decimal porcentaje)
+    {
+        if (!PuedeConfigurarDescuentos || _reglas is null)
+            throw new InvalidOperationException("Solo un administrador puede configurar descuentos por medio de pago.");
+        if (!Enum.IsDefined(metodo) || porcentaje is < 0m or >= 100m || decimal.Round(porcentaje, 2) != porcentaje)
+            throw new InvalidOperationException("Indique un porcentaje entre 0 y 99,99, con hasta dos decimales.");
+
+        UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () =>
+        {
+            var regla = _reglas.GetAll().SingleOrDefault(r => r.Metodo == metodo);
+            if (regla is null && porcentaje > 0)
+                _reglas.Add(new ReglaDescuentoPago { Metodo = metodo, Porcentaje = porcentaje });
+            else if (regla is not null && porcentaje == 0)
+                _reglas.Delete(regla.Id);
+            else if (regla is not null)
+            {
+                regla.Porcentaje = porcentaje;
+                _reglas.Update(regla);
+            }
+        });
     }
 
     public IEmisorFiscal Emisor => _emisor;
@@ -85,7 +137,7 @@ public sealed class VentasService
     /// Completa renglones y totales de una factura en borrador con la tasa del documento. Lo
     /// usa el editor en vivo y lo repite <see cref="EmitirFactura"/> antes de emitir.
     /// </summary>
-    public void Preparar(Venta factura)
+    public void Preparar(Venta factura, MetodoPago? medioPrevio = null, bool vistaPrevia = false)
     {
         var org = Emisora;
         foreach (var linea in factura.Lineas)
@@ -94,7 +146,73 @@ public sealed class VentasService
         foreach (var pago in factura.Pagos.Where(p => p.EsDivisa))
             pago.MontoBs = CalculoFiscal.Redondear(pago.MontoDivisa * factura.TasaCambioUsada);
 
+        factura.DescuentoAutomaticoPorcentaje = 0m;
+        var manual = TieneDescuentoManual(factura);
+        var medios = factura.Pagos.Where(p => p.MontoBs > 0).Select(p => p.Metodo).Distinct().ToArray();
+        var medio = vistaPrevia ? medioPrevio : medios.Length == 1 ? medios[0] : (MetodoPago?)null;
+        if (!manual && factura.CondicionPago == CondicionVenta.Contado && medio is { } metodo)
+            factura.DescuentoAutomaticoPorcentaje = ReglasDescuento().FirstOrDefault(r => r.Metodo == metodo)?.Porcentaje ?? 0m;
+
+        if ((manual || factura.DescuentoAutomaticoPorcentaje > 0m) && PorcentajesValidos(factura) &&
+            factura.Lineas.All(l => l.Monto >= 0))
+        {
+            var descuentos = CalculoFiscal.DescuentosPorLinea(factura.Lineas.Select(l => l.Monto).ToArray(),
+                factura.Lineas.Select(l => l.DescuentoPorcentaje).ToArray(),
+                factura.DescuentoGeneralPorcentaje + factura.DescuentoAutomaticoPorcentaje);
+            for (var i = 0; i < factura.Lineas.Count; i++)
+            {
+                var linea = factura.Lineas[i];
+                linea.DescuentoBs = descuentos[i];
+                linea.RenglonFactura = i + 1;
+                linea.Monto -= linea.DescuentoBs;
+                linea.Iva = CalculoFiscal.Redondear(linea.Monto * linea.PorcentajeIva / 100m);
+            }
+        }
+        else
+        {
+            foreach (var linea in factura.Lineas)
+            {
+                linea.DescuentoBs = 0m;
+                linea.RenglonFactura = null;
+            }
+        }
+
         CalculoFiscal.Totalizar(factura, org, PercibeIgtf);
+        if (factura.CondicionPago == CondicionVenta.Credito &&
+            (factura.FechaPrimeraCuota ?? factura.FechaVencimientoCredito) is { } primera &&
+            PlanCuotasCredito.Validar(factura.NumeroCuotas, CalculoFiscal.Pendiente(factura),
+                factura.FrecuenciaCuotas, primera, factura.Fecha, out var ultima, out _))
+        {
+            factura.FechaPrimeraCuota = primera.Date;
+            factura.FechaVencimientoCredito = ultima;
+        }
+    }
+
+    private static bool TieneDescuentoManual(Venta v) =>
+        v.DescuentoGeneralPorcentaje != 0m || v.Lineas.Any(l => l.DescuentoPorcentaje != 0m);
+
+    private static bool PorcentajesValidos(Venta v)
+    {
+        static bool Valido(decimal p) => p is >= 0m and <= 100m && decimal.Round(p, 2) == p;
+        return Valido(v.DescuentoGeneralPorcentaje) && v.Lineas.All(l => Valido(l.DescuentoPorcentaje));
+    }
+
+    internal bool DescuentoAprobado(Venta v) =>
+        v.AprobacionDescuento?.Corresponde(v, Emisora.Id) == true;
+
+    private void FijarAprobacionDescuento(Venta factura)
+    {
+        var aprobacion = TieneDescuentoManual(factura) ? factura.AprobacionDescuento : null;
+        if (TieneDescuentoManual(factura) &&
+            (aprobacion is null || !DescuentoAprobado(factura) ||
+             _usuarios?.GetById(aprobacion.UsuarioId) is not { } administrador ||
+             !EsAdministrador(administrador, Emisora.Id) || administrador.EstaBloqueado(DateTime.Now)))
+            throw new InvalidOperationException("El descuento manual requiere una aprobación vigente del administrador.");
+
+        factura.DescuentoAprobadoPorId = aprobacion?.UsuarioId;
+        factura.DescuentoAprobadoPor = aprobacion?.Nombre ?? string.Empty;
+        factura.DescuentoAprobadoFecha = aprobacion?.Fecha;
+        factura.AprobacionDescuento = null;
     }
 
     // ---------------------------------------------------------------- Validación
@@ -158,6 +276,17 @@ public sealed class VentasService
 
         if (!ValidarCliente(factura, out error))
             return false;
+
+        if (!PorcentajesValidos(factura) || (TieneDescuentoManual(factura) && !DescuentoAprobado(factura)))
+        {
+            error = "Revise los porcentajes y solicite la aprobación del administrador para el descuento manual.";
+            return false;
+        }
+        if ((TieneDescuentoManual(factura) || factura.DescuentoAutomaticoPorcentaje > 0m) && factura.TotalConIva <= 0m)
+        {
+            error = "El total después del descuento debe ser mayor que cero.";
+            return false;
+        }
 
         if (factura.Lineas.Count == 0)
         {
@@ -246,6 +375,14 @@ public sealed class VentasService
         }
 
         var pendiente = CalculoFiscal.Pendiente(factura);
+        var cashea = factura.Pagos.Where(p => p.Metodo == MetodoPago.Cashea).ToArray();
+        if (cashea.Length != 0 && (factura.CondicionPago != CondicionVenta.Contado ||
+            cashea.Length != 1 || factura.Pagos.Count < 2 || string.IsNullOrWhiteSpace(cashea[0].Referencia) ||
+            cashea[0].Referencia.Trim().Length > 60 || pendiente != 0m))
+        {
+            error = "Cashea requiere una venta de contado con un anticipo, una sola referencia Cashea y el total exacto del cobro.";
+            return false;
+        }
         if (factura.CondicionPago == CondicionVenta.Credito)
         {
             if (!_sesion.Puede(Permisos.Ventas.VenderACredito))
@@ -258,11 +395,14 @@ public sealed class VentasService
                 error = "El módulo de cuentas por cobrar no está disponible.";
                 return false;
             }
-            if (factura.FechaVencimientoCredito is not { } vencimiento || vencimiento.Date < factura.Fecha.Date)
+            if ((factura.FechaPrimeraCuota ?? factura.FechaVencimientoCredito) is not { } primera)
             {
-                error = "Indique el vencimiento del crédito; no puede ser anterior a la factura.";
+                error = "Indique el vencimiento de la primera cuota.";
                 return false;
             }
+            if (!PlanCuotasCredito.Validar(factura.NumeroCuotas, pendiente, factura.FrecuenciaCuotas,
+                    primera, factura.Fecha, out _, out error))
+                return false;
             if (pendiente < -0.005m)
             {
                 error = "Una venta a crédito no admite sobrepagos.";
@@ -340,6 +480,7 @@ public sealed class VentasService
             Preparar(factura);
             if (!Validar(factura, out var error))
                 throw new InvalidOperationException(error);
+            FijarAprobacionDescuento(factura);
 
             RegistrarCliente(factura);
             ExigirClientePersistidoParaCredito(factura);
@@ -379,6 +520,7 @@ public sealed class VentasService
         Preparar(factura);
         if (!Validar(factura, out var error))
             throw new InvalidOperationException(error);
+        FijarAprobacionDescuento(factura);
 
         RegistrarCliente(factura);
         ExigirClientePersistidoParaCredito(factura);
@@ -439,6 +581,16 @@ public sealed class VentasService
         factura is { Tipo: TipoDocumentoVenta.Factura, EsHistorico: false }
         && factura.Estado != EstadoVenta.Anulada;
 
+    public IReadOnlyDictionary<int, (decimal Cantidad, decimal Base, decimal Iva, decimal Descuento)>
+        DevolucionesPorRenglon(Venta factura) => factura.Lineas.All(l => l.RenglonFactura is null)
+            ? new Dictionary<int, (decimal, decimal, decimal, decimal)>()
+            : _ventas.GetAll()
+                .Where(v => v.Tipo == TipoDocumentoVenta.NotaCredito && v.DocumentoAfectadoId == factura.Id && v.Vigente)
+                .SelectMany(v => v.Lineas).Where(l => l.RenglonFactura.HasValue)
+                .GroupBy(l => l.RenglonFactura!.Value)
+                .ToDictionary(g => g.Key, g => (g.Sum(l => l.Cantidad), g.Sum(l => l.Monto),
+                    g.Sum(l => l.Iva), g.Sum(l => l.DescuentoBs)));
+
     /// <summary>
     /// Lo que todavía se puede devolver de cada renglón de la factura: lo facturado menos lo
     /// que ya devolvieron las notas de crédito previas. Clave: artículo + presentación.
@@ -468,7 +620,8 @@ public sealed class VentasService
         if (!_sesion.Puede(Permisos.Ventas.NotaCredito))
             throw new InvalidOperationException("No tienes permiso para emitir notas de crédito.");
 
-        var lineas = devoluciones.Where(d => d.Cantidad > 0).ToList();
+        var lineas = devoluciones.Where(d => d.Cantidad > 0).GroupBy(d => d.LineaFactura)
+            .Select(g => (LineaFactura: g.Key, Cantidad: g.Sum(d => d.Cantidad))).ToList();
         if (lineas.Count == 0)
             throw new InvalidOperationException("Indique qué cantidad se devuelve de al menos un renglón.");
 
@@ -488,15 +641,24 @@ public sealed class VentasService
                     $"De {grupo.First().LineaFactura.Descripcion} solo quedan {queda:#,0.###} {grupo.Key.PresentacionNombre} por devolver.");
         }
 
+        var historial = DevolucionesPorRenglon(factura).ToDictionary(p => p.Key, p => p.Value);
         var nota = NotaSobre(factura, TipoDocumentoVenta.NotaCredito, motivo, usuarioId);
         nota.Lineas = [.. lineas.Select(d =>
         {
-            var l = d.LineaFactura.Clonar();
-            l.Cantidad = d.Cantidad;
-            // Mismo precio en Bs y misma alícuota que la factura: la nota revierte lo facturado.
-            l.Monto = CalculoFiscal.Redondear(l.Cantidad * l.PrecioUnitario);
-            l.Iva = CalculoFiscal.Redondear(l.Monto * l.PorcentajeIva / 100m);
-            return l;
+            if (d.LineaFactura.RenglonFactura is not { } numero)
+                return CalculoFiscal.DevolverLinea(d.LineaFactura, d.Cantidad, default);
+
+            var original = factura.Lineas.SingleOrDefault(l => l.RenglonFactura == numero)
+                ?? throw new InvalidOperationException("El renglón no pertenece a la factura afectada.");
+            var anterior = historial.GetValueOrDefault(numero);
+            if (d.Cantidad > original.Cantidad - anterior.Cantidad)
+                throw new InvalidOperationException($"La cantidad solicitada supera lo disponible de {original.Descripcion}.");
+
+            var devuelta = CalculoFiscal.DevolverLinea(original, d.Cantidad, anterior);
+            historial[numero] =
+                (anterior.Cantidad + d.Cantidad, anterior.Base + devuelta.Monto,
+                 anterior.Iva + devuelta.Iva, anterior.Descuento + devuelta.DescuentoBs);
+            return devuelta;
         })];
 
         CalculoFiscal.Totalizar(nota, Emisora, percibeIgtf: false);

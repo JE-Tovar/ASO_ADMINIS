@@ -68,6 +68,7 @@
             <controls:ColumnaNumero Header="IGTF" Binding="{Binding Igtf, StringFormat=N2}" Width="90" />
             <controls:ColumnaNumero Header="IVA retenido" Binding="{Binding IvaRetenido, StringFormat=N2}" Width="100" />
             <controls:ColumnaTexto Header="Comprobante ret." Binding="{Binding ComprobanteRetencion}" Width="140" />
+            <controls:ColumnaNumero Header="Tasa BCV (Bs/US$)" Binding="{Binding TasaBcvTexto}" Width="135" />
           </DataGrid.Columns>
         </DataGrid>
 

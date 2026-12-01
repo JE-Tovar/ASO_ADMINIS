@@ -7,8 +7,8 @@ namespace ASO_ADMINIS.Desktop.Models;
 /// guardada ya normalizada ("J-12345678-9", "V-12345678"). La dirección fiscal es obligatoria
 /// solo si el cliente es contribuyente (tiene RIF), porque la necesita para el crédito fiscal.
 ///
-/// Las ventas a consumidor final no necesitan cliente: el documento lleva un snapshot
-/// "Consumidor final" sin identificación.
+/// Las facturas nuevas exigen identificación, nombre y dirección. Venta conserva el snapshot
+/// "Consumidor final" sin identificación únicamente para compatibilidad con documentos históricos.
 /// </summary>
 public class Cliente : IEntidad<int>, IDeOrganizacion, IConVersion
 {

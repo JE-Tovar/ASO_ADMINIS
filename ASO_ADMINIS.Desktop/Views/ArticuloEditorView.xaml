@@ -8,6 +8,15 @@
              d:DesignWidth="460">
 
   <StackPanel>
+    <controls:FormField Etiqueta="Foto (opcional)">
+      <StackPanel>
+        <Image Source="{Binding Foto.Imagen}" MaxHeight="180" HorizontalAlignment="Left" />
+        <WrapPanel Margin="0,8,0,0">
+          <Button Content="Adjuntar o reemplazar" Command="{Binding Foto.AdjuntarCommand}" Style="{StaticResource SecondaryButtonStyle}" />
+          <Button Content="Quitar foto" Command="{Binding Foto.QuitarCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" />
+        </WrapPanel>
+      </StackPanel>
+    </controls:FormField>
     <controls:FormField Etiqueta="Código"
                         Ayuda="Si lo dejas vacío se genera uno automáticamente al guardar.">
       <Grid>

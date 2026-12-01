@@ -165,7 +165,7 @@
           </DataGridTemplateColumn>
 
 
-          <DataGridTemplateColumn Header="Precio" Width="12*" MinWidth="90"
+          <DataGridTemplateColumn Header="Precio (US$)" Width="12*" MinWidth="90"
                                   Visibility="{Binding Datos.MuestraPrecios, Source={StaticResource Puente},
                                                        Converter={StaticResource BoolToVis}}">
             <DataGridTemplateColumn.CellTemplate>
@@ -176,7 +176,7 @@
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
 
-          <controls:ColumnaNumero Header="Subtotal" Binding="{Binding SubtotalTexto}" Width="12*" MinWidth="90"
+          <controls:ColumnaNumero Header="Subtotal (US$)" Binding="{Binding SubtotalTexto}" Width="12*" MinWidth="90"
                                   Visibility="{Binding Datos.MuestraPrecios, Source={StaticResource Puente},
                                                        Converter={StaticResource BoolToVis}}" />
 
@@ -206,7 +206,7 @@
 
       <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
                   Visibility="{Binding MuestraPrecios, Converter={StaticResource BoolToVis}}">
-        <TextBlock Text="Total" VerticalAlignment="Center" Margin="0,0,12,0"
+        <TextBlock Text="Total (US$)" VerticalAlignment="Center" Margin="0,0,12,0"
                    Foreground="{DynamicResource TextSecondaryBrush}" />
         <TextBlock Text="{Binding TotalTexto}" Style="{StaticResource FormValorCalculadoStyle}" />
       </StackPanel>

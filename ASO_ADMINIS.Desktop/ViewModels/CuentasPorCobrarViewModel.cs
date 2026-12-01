@@ -12,6 +12,7 @@ public sealed class CuentasPorCobrarViewModel : PantallaCrudViewModel<CuentaPorC
     private readonly ISesionActual _sesion;
     private readonly CuentasPorCobrarService _servicio;
     private string _filtroEstado = "Todas";
+    private IReadOnlyDictionary<int, IReadOnlyList<CuotaCredito>> _cuotas = new Dictionary<int, IReadOnlyList<CuotaCredito>>();
 
     public CuentasPorCobrarViewModel(Modulo modulo, Submodulo submodulo)
         : this(modulo, submodulo, DataSourceFactory.CrearCuentasPorCobrar(),
@@ -34,11 +35,46 @@ public sealed class CuentasPorCobrarViewModel : PantallaCrudViewModel<CuentaPorC
         RegistrarCobroCommand = new RelayCommand(RegistrarCobro,
             () => SelectedItem is { Estado: EstadoCuentaPorCobrar.Pendiente, SaldoBs: > 0 }
                   && _sesion.Puede(Permisos.CuentasPorCobrar.Cobrar));
+        CalcularVencimientos();
     }
 
     public ICommand CambiarFiltroEstadoCommand { get; }
     public ICommand RegistrarCobroCommand { get; }
-    public string ResumenDeuda => $"Por cobrar Bs {_servicio.TotalPorCobrar():N2} · vencido Bs {_servicio.TotalVencido():N2} · saldo a favor Bs {_servicio.TotalSaldoAFavor():N2}";
+    public string ResumenDeuda => $"Por cobrar Bs {Items.Where(c => c.SaldoBs > 0m).Sum(c => c.SaldoBs):N2}" +
+        $" · vencido Bs {_cuotas.Values.Sum(c => c.Where(q => q.Vence < DateTime.Today).Sum(q => q.SaldoBs)):N2}" +
+        $" · saldo a favor Bs {-Items.Where(c => c.SaldoBs < 0m).Sum(c => c.SaldoBs):N2}";
+
+    public string AntiguedadTexto
+    {
+        get
+        {
+            var hoy = DateTime.Today;
+            var vencidas = _cuotas.Values.SelectMany(c => c)
+                .Where(c => c.SaldoBs > 0m && c.Vence < hoy).ToList();
+            decimal Entre(int menor, int mayor) => vencidas.Where(c =>
+                c.DiasAtraso(hoy) >= menor && c.DiasAtraso(hoy) <= mayor).Sum(c => c.SaldoBs);
+            var proximas = _cuotas.Values.SelectMany(c => c)
+                .Where(c => c.Vence >= hoy && c.Vence <= hoy.AddDays(7)).Sum(c => c.SaldoBs);
+            return $"Próximos 7 días: Bs {proximas:N2} · Vencidas en Bs: 1–30 {Entre(1, 30):N2} · " +
+                $"31–60 {Entre(31, 60):N2} · 61–90 {Entre(61, 90):N2} · +90 {Entre(91, int.MaxValue):N2}";
+        }
+    }
+
+    public override void Recargar()
+    {
+        base.Recargar();
+        CalcularVencimientos();
+    }
+
+    private void CalcularVencimientos()
+    {
+        _cuotas = _servicio.CuotasDeCuentas(Items);
+        foreach (var cuenta in Items)
+            cuenta.ProximoVencimiento = _cuotas[cuenta.Id].FirstOrDefault(c => c.SaldoBs > 0m)?.Vence;
+        ItemsView.Refresh();
+        OnPropertyChanged(nameof(ResumenDeuda));
+        OnPropertyChanged(nameof(AntiguedadTexto));
+    }
 
     protected override string ModuloPermiso => "CuentasPorCobrar";
     protected override bool PuedeEditar(CuentaPorCobrar item) => false;
@@ -58,6 +94,8 @@ public sealed class CuentasPorCobrarViewModel : PantallaCrudViewModel<CuentaPorC
     {
         "Pendientes" => item.Estado == EstadoCuentaPorCobrar.Pendiente,
         "Vencidas" => item.EstaVencida,
+        "Próximas (7 días)" => _cuotas.GetValueOrDefault(item.Id)?.Any(c => c.SaldoBs > 0m &&
+            c.Vence >= DateTime.Today && c.Vence <= DateTime.Today.AddDays(7)) == true,
         "Cobradas" => item.Estado == EstadoCuentaPorCobrar.Cobrada,
         "Saldo a favor" => item.Estado == EstadoCuentaPorCobrar.SaldoAFavor,
         _ => true

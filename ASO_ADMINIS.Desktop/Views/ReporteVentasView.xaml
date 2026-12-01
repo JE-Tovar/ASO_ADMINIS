@@ -107,6 +107,7 @@
             <controls:ColumnaTexto Header="Cliente" Binding="{Binding ClienteTexto}" Width="18*" MinWidth="110" />
             <controls:ColumnaTexto Header="Pago" Binding="{Binding MetodoPagoTexto}" Width="13*" MinWidth="100" />
             <controls:ColumnaNumero Header="Ref. US$" Binding="{Binding TotalUsdTexto}" Width="11*" MinWidth="80" />
+            <controls:ColumnaNumero Header="Tasa BCV (Bs/US$)" Binding="{Binding TasaBcvTexto}" Width="13*" MinWidth="125" />
             <controls:ColumnaNumero Header="Total Bs" Binding="{Binding TotalBsTexto}" Width="13*" MinWidth="86" />
           </DataGrid.Columns>
         </DataGrid>

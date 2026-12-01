@@ -18,6 +18,7 @@
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
@@ -31,6 +32,7 @@
             <ComboBoxItem Content="Todas" />
             <ComboBoxItem Content="Pendientes" />
             <ComboBoxItem Content="Vencidas" />
+            <ComboBoxItem Content="Próximas (7 días)" />
             <ComboBoxItem Content="Cobradas" />
             <ComboBoxItem Content="Saldo a favor" />
           </controls:FiltroDropdown>
@@ -43,6 +45,8 @@
           <Button Content="Estado de cuenta" Style="{StaticResource SecondaryButtonStyle}"
                   Command="{Binding AbrirCommand}" />
         </StackPanel>
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding AntiguedadTexto}" TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0" />
       </Grid>
     </Border>
     <Border Grid.Row="2" Style="{StaticResource SectionCardStyle}" Padding="0">
@@ -54,7 +58,7 @@
             <controls:ColumnaTexto Header="Factura" Binding="{Binding NumeroFactura}" Width="12*" MinWidth="90" />
             <controls:ColumnaTexto Header="Cliente" Binding="{Binding ClienteTexto}" Width="25*" MinWidth="180" />
             <controls:ColumnaTexto Header="Emisión" Binding="{Binding EmisionTexto}" Width="10*" MinWidth="82" />
-            <controls:ColumnaTexto Header="Vencimiento" Binding="{Binding VencimientoTexto}" Width="11*" MinWidth="90" />
+            <controls:ColumnaTexto Header="Próxima cuota" Binding="{Binding ProximoVencimientoTexto}" Width="11*" MinWidth="98" />
             <controls:ColumnaNumero Header="Total Bs" Binding="{Binding TotalTexto}" Width="11*" MinWidth="90" />
             <controls:ColumnaNumero Header="Saldo Bs" Binding="{Binding SaldoTexto}" Width="11*" MinWidth="90" />
             <controls:ColumnaNumero Header="Ref. US$" Binding="{Binding SaldoUsdTexto}" Width="10*" MinWidth="80" />

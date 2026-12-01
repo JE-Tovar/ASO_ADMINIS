@@ -9,6 +9,7 @@ public sealed class CuentaPorCobrarDetalleViewModel : DetalleViewModelBase<Cuent
     private readonly CuentasPorCobrarService _servicio;
     private readonly IServicioDialogo _dialogos;
     private readonly ISesionActual _sesion;
+    private AplicacionSaldoCliente? _aplicacionSeleccionada;
 
     public CuentaPorCobrarDetalleViewModel(CuentaPorCobrar cuenta, CuentasPorCobrarService servicio,
                                            IServicioDialogo dialogos, ISesionActual sesion) : base(cuenta)
@@ -18,15 +19,30 @@ public sealed class CuentaPorCobrarDetalleViewModel : DetalleViewModelBase<Cuent
         _sesion = sesion;
         Movimientos = servicio.Movimientos(cuenta.Id);
         Recibos = servicio.Cobros(cuenta.Id);
+        Cuotas = PlanCuotasCredito.Cuotas(cuenta, Movimientos);
+        Aplicaciones = servicio.Aplicaciones(cuenta.Id);
         AnularCobroCommand = new RelayCommand(AnularCobro,
             () => ReciboSeleccionado is { Vigente: true } && sesion.Puede(Permisos.CuentasPorCobrar.AnularCobro));
         ImprimirReciboCommand = new RelayCommand(ImprimirRecibo, () => ReciboSeleccionado is not null);
+        AplicarSaldoCommand = new RelayCommand(AplicarSaldo, () => Documento.SaldoBs < 0m && _servicio.PuedeAplicarSaldo);
+        RevertirSaldoCommand = new RelayCommand(RevertirSaldo,
+            () => AplicacionSeleccionada is { FechaReversion: null } && _servicio.PuedeAplicarSaldo);
     }
 
     public override string Titulo => $"Estado de cuenta · factura {Documento.NumeroFactura}";
     public override double AnchoEditor => Ancho.Amplio;
     public IReadOnlyList<MovimientoCuentaPorCobrar> Movimientos { get; }
     public IReadOnlyList<CobroCliente> Recibos { get; }
+    public IReadOnlyList<CuotaCredito> Cuotas { get; }
+    public IReadOnlyList<AplicacionSaldoCliente> Aplicaciones { get; }
+    public bool TieneAplicaciones => Aplicaciones.Count > 0;
+    public ICommand AplicarSaldoCommand { get; }
+    public ICommand RevertirSaldoCommand { get; }
+    public AplicacionSaldoCliente? AplicacionSeleccionada
+    {
+        get => _aplicacionSeleccionada;
+        set { if (SetProperty(ref _aplicacionSeleccionada, value)) CommandManager.InvalidateRequerySuggested(); }
+    }
     public bool TieneRecibos => Recibos.Count > 0;
     public bool NoTieneRecibos => !TieneRecibos;
     public ICommand AnularCobroCommand { get; }
@@ -63,6 +79,37 @@ public sealed class CuentaPorCobrarDetalleViewModel : DetalleViewModelBase<Cuent
         {
             _dialogos.Informar("No se pudo anular el cobro", ex.Message);
         }
+    }
+
+    private void AplicarSaldo()
+    {
+        var destinos = _servicio.DestinosSaldo(Documento);
+        if (destinos.Count == 0)
+        {
+            _dialogos.Informar("Saldo a favor", "Este cliente no tiene otra cuenta abierta con deuda.");
+            return;
+        }
+        var editor = new AplicarSaldoClienteEditorViewModel(Documento, destinos);
+        if (_dialogos.MostrarEditor(editor) && editor.Destino is { } destino)
+            EjecutarAplicacion(() => _servicio.AplicarSaldo(Documento.Id, destino.Id, editor.Importe,
+                _sesion.UsuarioActual?.Id ?? 0));
+    }
+
+    private void RevertirSaldo()
+    {
+        if (AplicacionSeleccionada is not { } aplicacion)
+            return;
+        var editor = new MotivoEditorViewModel($"Revertir {aplicacion.Numero}",
+            $"Se restituirán Bs {aplicacion.MontoBs:N2} entre las dos cuentas.",
+            "Motivo de la reversión", "Indique el motivo de la reversión.");
+        if (_dialogos.MostrarEditor(editor))
+            EjecutarAplicacion(() => _servicio.RevertirSaldo(aplicacion.Id, editor.Motivo, _sesion.UsuarioActual?.Id ?? 0));
+    }
+
+    private void EjecutarAplicacion(Action accion)
+    {
+        try { accion(); Cerrar(true); }
+        catch (InvalidOperationException ex) { _dialogos.Informar("No se pudo actualizar el saldo a favor", ex.Message); }
     }
 
     private void ImprimirRecibo()

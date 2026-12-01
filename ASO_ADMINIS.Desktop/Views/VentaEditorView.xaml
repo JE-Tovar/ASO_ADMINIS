@@ -233,6 +233,15 @@
 
               <controls:ColumnaTexto Header="IVA" Binding="{Binding AlicuotaTexto}" Width="6*" MinWidth="48" />
 
+              <DataGridTemplateColumn Header="Desc. %" Width="76">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <TextBox Style="{StaticResource LineaTextBoxStyle}" TextAlignment="Right"
+                             Text="{Binding Descuento, UpdateSourceTrigger=PropertyChanged}" />
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+
               <controls:ColumnaNumero Header="Monto Bs" Binding="{Binding MontoTexto}" Width="12*" MinWidth="100">
                 <controls:ColumnaNumero.ElementStyle>
                   <Style TargetType="TextBlock">
@@ -270,11 +279,22 @@
             <ComboBox Style="{StaticResource FormComboBoxStyle}"
                       ItemsSource="{Binding Condiciones}" DisplayMemberPath="Texto"
                       SelectedItem="{Binding CondicionSeleccionada}" />
-            <controls:FormField Etiqueta="Vencimiento del crédito" Margin="0,12,0,0"
-                                Ayuda="Elija la fecha límite acordada con el cliente."
-                                Visibility="{Binding EsCredito, Converter={StaticResource BoolToVis}}">
-              <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding FechaVencimiento}" />
-            </controls:FormField>
+            <StackPanel Margin="0,12,0,0" Visibility="{Binding EsCredito, Converter={StaticResource BoolToVis}}">
+              <UniformGrid Columns="2">
+                <controls:FormField Etiqueta="Número de cuotas" Margin="0,0,8,0">
+                  <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="3"
+                           Text="{Binding NumeroCuotas, UpdateSourceTrigger=PropertyChanged}" />
+                </controls:FormField>
+                <controls:FormField Etiqueta="Frecuencia">
+                  <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Frecuencias}"
+                            DisplayMemberPath="Texto" SelectedItem="{Binding Frecuencia}" />
+                </controls:FormField>
+              </UniformGrid>
+              <controls:FormField Etiqueta="Fecha de la primera cuota">
+                <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding FechaVencimiento}" />
+              </controls:FormField>
+              <TextBlock Text="{Binding PlanCuotasTexto}" TextWrapping="Wrap" />
+            </StackPanel>
           </StackPanel>
         </Border>
 
@@ -288,12 +308,30 @@
                        Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
             <TextBlock Text="{Binding TotalUsdTexto}" FontSize="{StaticResource FsBody}"
                        Foreground="{DynamicResource TextMutedBrush}" />
+            <TextBlock Text="{Binding DescuentoTotalTexto}" Foreground="{DynamicResource TextSecondaryBrush}" />
             <Border Style="{StaticResource ChipEstadoCobroStyle}" Margin="0,12,0,0">
               <TextBlock Text="{Binding PendienteTexto}" FontSize="{StaticResource FsBody}"
                          FontWeight="{StaticResource FwMedium}" />
             </Border>
           </StackPanel>
         </Border>
+
+        <Expander Header="Descuentos manuales" Margin="0,0,0,16">
+          <StackPanel Margin="0,8,0,0">
+            <controls:FormField Etiqueta="Descuento general (%)">
+              <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding DescuentoGeneral, UpdateSourceTrigger=PropertyChanged}" />
+            </controls:FormField>
+            <controls:FormField Etiqueta="Usuario administrador">
+              <TextBox x:Name="UsuarioDescuento" Style="{StaticResource FormTextBoxStyle}" />
+            </controls:FormField>
+            <controls:FormField Etiqueta="Contraseña del administrador">
+              <PasswordBox x:Name="ClaveDescuento" Style="{StaticResource FormPasswordBoxStyle}" />
+            </controls:FormField>
+            <Button Content="Autorizar descuentos" Click="AutorizarDescuentos_Click"
+                    Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left" />
+            <TextBlock Text="{Binding EstadoDescuento}" TextWrapping="Wrap" Margin="0,8,0,0" />
+          </StackPanel>
+        </Expander>
 
         <!-- Desglose fiscal -->
         <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">

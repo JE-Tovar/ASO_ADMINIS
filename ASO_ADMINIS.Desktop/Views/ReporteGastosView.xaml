@@ -37,7 +37,10 @@
           <ComboBoxItem Content="Todos" />
           <ComboBoxItem Content="Proveedores" />
           <ComboBoxItem Content="Gastos varios" />
+          <ComboBoxItem Content="Gastos fijos" />
         </controls:FiltroDropdown>
+        <Button Content="Exportar a CSV" Style="{StaticResource PrimaryButtonStyle}"
+                Margin="12,0,0,0" Command="{Binding ExportarCommand}" />
 
         <StackPanel Orientation="Horizontal" Margin="24,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="Total Bs" VerticalAlignment="Center" Margin="0,0,8,0"
@@ -55,8 +58,11 @@
                      Text="{Binding CantidadVariosTexto, StringFormat='Gastos varios ({0})'}" />
           <TextBlock Text="{Binding VariosTexto}" Style="{StaticResource FormValorCalculadoStyle}" />
         </StackPanel>
-        <TextBlock Text="Doble clic en una fila para ver el detalle" VerticalAlignment="Center" Margin="24,0,0,0"
-                   FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMutedBrush}" />
+        <StackPanel Orientation="Horizontal" Margin="24,0,0,0" VerticalAlignment="Center">
+          <TextBlock Text="Gastos fijos" VerticalAlignment="Center" Margin="0,0,8,0"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <TextBlock Text="{Binding FijosTexto}" Style="{StaticResource FormValorCalculadoStyle}" />
+        </StackPanel>
       </WrapPanel>
     </Border>
 
@@ -90,6 +96,7 @@
             <controls:ColumnaTexto Header="Documento" Binding="{Binding Documento}" Width="10*" MinWidth="86" />
             <controls:ColumnaTexto Header="Concepto" Binding="{Binding Concepto}" Width="19*" MinWidth="130" />
             <controls:ColumnaNumero Header="Monto" Binding="{Binding MontoTexto}" Width="11*" MinWidth="90" />
+            <controls:ColumnaNumero Header="Tasa BCV (Bs/US$)" Binding="{Binding TasaBcvTexto}" Width="12*" MinWidth="125" />
             <controls:ColumnaNumero Header="Bs" Binding="{Binding MontoBsTexto}" Width="11*" MinWidth="90" />
           </DataGrid.Columns>
         </DataGrid>

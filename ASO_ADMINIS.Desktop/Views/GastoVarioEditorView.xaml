@@ -7,7 +7,15 @@
              mc:Ignorable="d"
              d:DesignWidth="520">
 
+  <UserControl.Resources>
+    <BooleanToVisibilityConverter x:Key="VisibilidadTipoGasto" />
+  </UserControl.Resources>
   <StackPanel>
+    <controls:FormField Etiqueta="Concepto fijo"
+                        Visibility="{Binding EsGastoFijo, Converter={StaticResource VisibilidadTipoGasto}}">
+      <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding ConceptosFijos}"
+                DisplayMemberPath="Nombre" SelectedItem="{Binding ConceptoFijoSeleccionado}" />
+    </controls:FormField>
     <Grid>
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
@@ -20,14 +28,16 @@
       </controls:FormField>
 
       <!-- Combo editable: se elige una categoría usada o se escribe una nueva. -->
-      <controls:FormField Grid.Column="2" Etiqueta="Categoría">
+      <controls:FormField Grid.Column="2" Etiqueta="Categoría"
+                          Visibility="{Binding EsGastoVario, Converter={StaticResource VisibilidadTipoGasto}}">
         <ComboBox Style="{StaticResource EditableComboBoxStyle}" IsEditable="True"
                   ItemsSource="{Binding Categorias}"
                   Text="{Binding Categoria, UpdateSourceTrigger=PropertyChanged}" />
       </controls:FormField>
     </Grid>
 
-    <controls:FormField Etiqueta="Concepto" Ayuda="En qué consistió: &quot;Recibo de luz de octubre&quot;, &quot;Flete a Valencia&quot;.">
+    <controls:FormField Etiqueta="Concepto" Ayuda="En qué consistió: &quot;Recibo de luz de octubre&quot;, &quot;Flete a Valencia&quot;."
+                        Visibility="{Binding EsGastoVario, Converter={StaticResource VisibilidadTipoGasto}}">
       <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="200"
                Text="{Binding Concepto, UpdateSourceTrigger=PropertyChanged}" />
     </controls:FormField>
@@ -39,7 +49,8 @@
         <ColumnDefinition Width="*" />
       </Grid.ColumnDefinitions>
 
-      <controls:FormField Grid.Column="0" Etiqueta="Beneficiario (opcional)">
+      <controls:FormField Grid.Column="0" Etiqueta="Beneficiario (opcional)"
+                          Visibility="{Binding EsGastoVario, Converter={StaticResource VisibilidadTipoGasto}}">
         <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="120"
                  Text="{Binding Beneficiario, UpdateSourceTrigger=PropertyChanged}" />
       </controls:FormField>

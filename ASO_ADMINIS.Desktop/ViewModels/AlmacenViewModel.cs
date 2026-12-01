@@ -24,6 +24,7 @@ public sealed class AlmacenViewModel : PantallaCrudViewModel<Articulo, int>
     private readonly InventarioService _servicio;
     private readonly TasaCambioService _tasaCambio;
     private readonly IServicioDialogo _dialogos;
+    private readonly IArticuloDataSource _articulos;
 
     private string _filtro = FiltroTodos;
 
@@ -41,6 +42,12 @@ public sealed class AlmacenViewModel : PantallaCrudViewModel<Articulo, int>
         : base(modulo, submodulo, articulos, dialogos, sesion)
     {
         _dialogos = dialogos;
+        _articulos = articulos;
+        VerFichaCommand = new RelayCommand(() =>
+        {
+            if (SelectedItem is { } articulo)
+                _dialogos.MostrarEditor(new ArticuloDetalleViewModel(articulo, _articulos.LeerFoto(articulo.Id)));
+        }, () => SelectedItem is not null);
         _servicio = new InventarioService(articulos,
                                           DataSourceFactory.CrearEntradasInventario(),
                                           DataSourceFactory.CrearSalidasInventario());
@@ -110,7 +117,10 @@ public sealed class AlmacenViewModel : PantallaCrudViewModel<Articulo, int>
     protected override Articulo CrearNuevo() => new() { Activo = true };
 
     protected override CrudEditorViewModelBase<Articulo> CrearEditor(Articulo item) =>
-        new ArticuloEditorViewModel(item, _servicio, _tasaCambio.Actual()?.Valor);
+        new ArticuloEditorViewModel(item, _servicio, _tasaCambio.Actual()?.Valor,
+            item.Id == 0 ? null : _articulos.LeerFoto(item.Id), _dialogos);
+
+    public ICommand VerFichaCommand { get; }
 
     /// <summary>
     /// Relee el catálogo y le vuelve a pegar la existencia encima. El refresco va después de
@@ -125,14 +135,18 @@ public sealed class AlmacenViewModel : PantallaCrudViewModel<Articulo, int>
         OnTodasLasPropiedadesCambiaron();
     }
 
-    /// <summary>Lo que no está en la tabla: existencia (del kardex) y precio en Bs (de la tasa vigente).</summary>
+    /// <summary>Calcula existencia, último costo de compra y precio de venta en Bs.</summary>
     private void RellenarDerivados()
     {
         _servicio.RellenarExistencias(Items);
 
+        var costos = _servicio.UltimosCostosUnitariosUsd();
         var tasa = _tasaCambio.Actual()?.Valor ?? 0m;
         foreach (var articulo in Items)
+        {
+            articulo.UltimoCostoUnitarioUsd = costos.TryGetValue(articulo.Id, out var costo) ? costo : null;
             articulo.PrecioVentaBs = tasa > 0 ? articulo.PrecioVenta * tasa : 0m;
+        }
     }
 }
 
@@ -149,7 +163,8 @@ public sealed class ArticuloEditorViewModel : CrudEditorViewModelBase<Articulo>
     private readonly InventarioService _servicio;
     private readonly decimal? _tasaCambio;
 
-    public ArticuloEditorViewModel(Articulo original, InventarioService servicio, decimal? tasaCambio)
+    public ArticuloEditorViewModel(Articulo original, InventarioService servicio, decimal? tasaCambio,
+                                  byte[]? foto = null, IServicioDialogo? dialogos = null)
     {
         _original = original;
         _servicio = servicio;
@@ -168,6 +183,7 @@ public sealed class ArticuloEditorViewModel : CrudEditorViewModelBase<Articulo>
         AlicuotaSeleccionada = original.Alicuota;
 
         GenerarCodigoCommand = new RelayCommand(() => Codigo = _servicio.GenerarCodigo());
+        Foto = new FotoArticuloEditor(foto, dialogos ?? new ServicioDialogo());
     }
 
     public override string Titulo =>
@@ -177,6 +193,7 @@ public sealed class ArticuloEditorViewModel : CrudEditorViewModelBase<Articulo>
     public override double AnchoEditor => Ancho.Amplio;
 
     public ICommand GenerarCodigoCommand { get; }
+    public FotoArticuloEditor Foto { get; }
 
     public IReadOnlyList<UnidadMedida> Unidades { get; } =
     [
@@ -320,6 +337,8 @@ public sealed class ArticuloEditorViewModel : CrudEditorViewModelBase<Articulo>
         articulo.Ubicacion = Ubicacion.Trim();
         articulo.Notas = Notas.Trim();
         articulo.Activo = Activo;
+        articulo.CambiarFoto = Foto.Cambio;
+        articulo.FotoPendiente = Foto.Datos;
         // Fuera de granel no aplica: se descarta en vez de guardar un PLU que nunca se leería.
         articulo.CodigoBalanza = articulo.EsGranel ? CodigoBalanza.Trim() : string.Empty;
 

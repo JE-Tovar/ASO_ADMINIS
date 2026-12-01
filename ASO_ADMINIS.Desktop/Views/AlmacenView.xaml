@@ -69,7 +69,7 @@
 
       <Border Grid.Row="1" Style="{StaticResource SectionCardStyle}" Padding="0">
         <Grid>
-          <DataGrid x:Name="TablaArticulos" controls:DobleClicFila.Comando="{Binding AbrirCommand}"
+          <DataGrid x:Name="TablaArticulos" controls:DobleClicFila.Comando="{Binding VerFichaCommand}"
                     Style="{StaticResource DataGridStyle}"
                     ItemsSource="{Binding ItemsView}"
                     SelectedItem="{Binding SelectedItem}">
@@ -88,6 +88,7 @@
               </controls:ColumnaNumero>
               <controls:ColumnaNumero Header="Mínimo" Binding="{Binding MinimoTexto}" Width="10*" MinWidth="76" />
               <controls:ColumnaNumero Header="Precio (US$)" Binding="{Binding PrecioVentaTexto}" Width="11*" MinWidth="86" />
+              <controls:ColumnaNumero Header="Último costo unitario (US$)" Binding="{Binding UltimoCostoUnitarioUsdTexto}" Width="16*" MinWidth="160" />
               <controls:ColumnaNumero Header="Precio (Bs)" Binding="{Binding PrecioVentaBsTexto}" Width="12*" MinWidth="90" />
               <controls:ColumnaTexto Header="Ubicación" Binding="{Binding Ubicacion}" Width="14*" MinWidth="90" />
               <DataGridTemplateColumn Header="Estado" Width="110">

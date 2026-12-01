@@ -28,6 +28,37 @@
         <controls:Dato Etiqueta="Tasa" Valor="{Binding TasaTexto}" />
       </UniformGrid>
 
+      <TextBlock Text="Cuotas y cargos" Style="{StaticResource CardTitleStyle}" Margin="0,20,0,8" />
+      <DataGrid Style="{StaticResource DataGridStyle}" ItemsSource="{Binding Cuotas}" AutoGenerateColumns="False"
+                IsReadOnly="True" MaxHeight="220">
+        <DataGrid.Columns>
+          <controls:ColumnaTexto Header="Concepto" Binding="{Binding Concepto}" Width="2*" />
+          <controls:ColumnaTexto Header="Vencimiento" Binding="{Binding Vence, StringFormat=dd/MM/yyyy}" Width="*" />
+          <controls:ColumnaNumero Header="Importe Bs" Binding="{Binding ImporteBs, StringFormat=N2}" Width="*" />
+          <controls:ColumnaNumero Header="Saldo Bs" Binding="{Binding SaldoBs, StringFormat=N2}" Width="*" />
+        </DataGrid.Columns>
+      </DataGrid>
+
+      <DockPanel Margin="0,20,0,8">
+        <TextBlock Text="Saldo a favor" Style="{StaticResource CardTitleStyle}" />
+        <WrapPanel HorizontalAlignment="Right">
+          <Button Content="Aplicar saldo" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding AplicarSaldoCommand}" />
+          <Button Content="Revertir aplicación" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding RevertirSaldoCommand}" />
+        </WrapPanel>
+      </DockPanel>
+      <DataGrid Style="{StaticResource DataGridStyle}" ItemsSource="{Binding Aplicaciones}"
+                AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="160"
+                SelectedItem="{Binding AplicacionSeleccionada}"
+                Visibility="{Binding TieneAplicaciones, Converter={StaticResource BoolToVis}}">
+        <DataGrid.Columns>
+          <controls:ColumnaTexto Header="Aplicación" Binding="{Binding Numero}" Width="*" />
+          <controls:ColumnaTexto Header="Fecha" Binding="{Binding Fecha, StringFormat=dd/MM/yyyy}" Width="*" />
+          <controls:ColumnaNumero Header="Monto Bs" Binding="{Binding MontoBs, StringFormat=N2}" Width="*" />
+          <controls:ColumnaTexto Header="Revertida" Binding="{Binding FechaReversion, StringFormat=dd/MM/yyyy}" Width="*" />
+          <controls:ColumnaTexto Header="Motivo de reversión" Binding="{Binding MotivoReversion}" Width="2*" />
+        </DataGrid.Columns>
+      </DataGrid>
+
       <TextBlock Text="Movimientos" Style="{StaticResource CardTitleStyle}" Margin="0,20,0,8" />
       <Border Style="{StaticResource SectionCardStyle}" Padding="0">
         <DataGrid Style="{StaticResource DataGridStyle}" ItemsSource="{Binding Movimientos}"

@@ -12,6 +12,7 @@ public static class TextosDeVenta
     public static IReadOnlyList<(string Concepto, decimal Monto)> Totales(Venta v)
     {
         var filas = new List<(string, decimal)>();
+        if (v.DescuentoTotalBs > 0m) filas.Add(("Descuento aplicado", v.DescuentoTotalBs));
         if (v.MontoExento != 0) filas.Add(("Exento", v.MontoExento));
         if (v.BaseGeneral != 0) filas.Add(($"Base imponible {v.PorcentajeGeneral:0.##} %", v.BaseGeneral));
         if (v.IvaGeneral != 0) filas.Add(($"IVA {v.PorcentajeGeneral:0.##} %", v.IvaGeneral));
@@ -101,7 +102,8 @@ public sealed record ComprobanteNoFiscal(
 
         var renglones = v.Lineas.Select(l => new Renglon(
             l.CantidadTexto,
-            string.IsNullOrWhiteSpace(l.Codigo) ? l.Descripcion : $"{l.Descripcion} ({l.Codigo})",
+            (string.IsNullOrWhiteSpace(l.Codigo) ? l.Descripcion : $"{l.Descripcion} ({l.Codigo})")
+                + (l.DescuentoBs > 0 ? $" (desc. Bs. {l.DescuentoBs:N2})" : ""),
             l.PrecioUnitarioTexto,
             l.AlicuotaTexto,
             l.MontoTexto)).ToList();

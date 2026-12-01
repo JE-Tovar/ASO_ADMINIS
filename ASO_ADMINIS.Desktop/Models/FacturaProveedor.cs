@@ -42,12 +42,24 @@ public class FacturaProveedor : IEntidad<int>, IDeOrganizacion, IConVersion
     public DateTime? FechaVencimiento { get; set; }
 
     public decimal Monto { get; set; }
+    public MonedaGasto? MonedaDeuda { get; set; }
+    public decimal MontoAbonado { get; set; }
+
+    public decimal Pagado => Estado == EstadoFacturaProveedor.Pagada ? Monto : MontoAbonado;
+    public decimal Saldo => Estado == EstadoFacturaProveedor.Pendiente ? Monto - MontoAbonado : 0m;
+    public string MonedaDeudaTexto => MonedaDeuda is { } moneda ? GastoVario.TextoDe(moneda) : ImportesSinMoneda;
+    private const string ImportesSinMoneda = "Sin moneda confirmada";
+    public string PagadoTexto => Pagado.ToString("N2");
+    public string SaldoTexto => Saldo.ToString("N2");
 
     /// <summary>Detalle de lo que se compró y su precio — snapshot de texto.</summary>
     public List<FacturaProveedorLinea> Lineas { get; set; } = [];
 
     public EstadoFacturaProveedor Estado { get; set; }
     public DateTime? FechaPago { get; set; }
+    public decimal? TasaBcvPago { get; set; }
+    public decimal? MontoPagoBs { get; set; }
+    public string? MonedaPago { get; set; }
     public string? MotivoAnulacion { get; set; }
     public DateTime? FechaAnulacion { get; set; }
 

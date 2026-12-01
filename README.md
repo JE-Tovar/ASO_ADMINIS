@@ -81,9 +81,9 @@ ASO_ADMINIS/
 | Módulo | Submódulos |
 |---|---|
 | Ventas | Registro de ventas (factura, nota de crédito y débito, contingencia y crédito) · Servicios · Clientes · Cierre del día (X/Z) |
-| Finanzas | Cuentas por Pagar · Cuentas por Cobrar · Gastos varios · Banco · Proveedores |
+| Finanzas | Cuentas por Pagar · Cuentas por Cobrar · Gastos varios · Gastos fijos · Cashea · Banco · Proveedores |
 | Inventario | Almacén · Entradas · Salidas |
-| Reportes | Ventas · Gastos · Libro de ventas |
+| Reportes | Ventas · Libro de gastos · Libro de ventas |
 
 Además hay **cuatro secciones fijas** según el rol: **Inicio**, **Peticiones**, **Administración**
 (usuarios y permisos, cajas de venta, datos de la organización y tasa BCV) y **Configuración**
@@ -93,12 +93,15 @@ Además hay **cuatro secciones fijas** según el rol: **Inicio**, **Peticiones**
 ## Roles
 
 Cuatro roles genéricos (Cajero, Supervisor, Administrador de organización, Desarrollador), sin
-atar todavía a ningún puesto real — ver la tabla de "Roles y permisos" y "PROVISIONAL" en
-`CLAUDE.md`. **Una sola organización trabaja por instalación.**
+atar todavía a ningún puesto real — ver la tabla de "Roles y permisos" y la "Lista maestra de
+pendientes" en `CLAUDE.md`. **Una sola organización trabaja por instalación.**
 
-## Pendiente
+## Pendientes
 
-- **Emisor fiscal real**: hoy todo se emite con el emisor **simulado**, sin valor fiscal. Falta el
-  conector de la máquina fiscal o imprenta digital que elija el cliente.
-- Roles reales, color de marca y razón social: ver "PROVISIONAL" y "Próximo paso sugerido" en
-  `CLAUDE.md`.
+La lista maestra, priorizada y con la revisión SENIAT, está en
+[CLAUDE.md](CLAUDE.md#lista-maestra-de-pendientes-actualizada-2026-12-01).
+
+El bloqueo principal para emitir documentos fiscalmente válidos es que hoy todo se genera con el
+emisor **simulado**: falta elegir la máquina fiscal o imprenta digital y desarrollar, probar y
+validar su conector real. Consumidor final, notas, contingencia, resguardo documental, IGTF y los
+demás pendientes funcionales y técnicos están detallados en esa lista.

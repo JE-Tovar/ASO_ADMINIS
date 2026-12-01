@@ -20,7 +20,8 @@ public sealed class CobroClienteEditorViewModel : CrudEditorViewModelBase<CobroC
     public override string TextoAccion => "Registrar cobro";
     public override double AnchoEditor => Ancho.Estandar;
     public string Descripcion => $"{_cuenta.ClienteTexto} · saldo Bs {_cuenta.SaldoBs:N2} (≈ US$ {_cuenta.SaldoUsdReferencia:N2} a la tasa de emisión)";
-    public IReadOnlyList<PagoVentaEditorViewModel.OpcionMetodoPago> Metodos => PagoVentaEditorViewModel.Metodos;
+    public IReadOnlyList<PagoVentaEditorViewModel.OpcionMetodoPago> Metodos { get; } =
+        PagoVentaEditorViewModel.Metodos.Where(m => m.Valor != MetodoPago.Cashea).ToArray();
     public IReadOnlyList<CuentaBancaria> Cuentas { get; }
     public RelayCommand CobrarTodoCommand { get; }
 

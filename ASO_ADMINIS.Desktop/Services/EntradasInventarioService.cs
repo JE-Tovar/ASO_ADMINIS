@@ -10,7 +10,7 @@ namespace ASO_ADMINIS.Desktop.Services;
 ///
 /// El <see cref="CuentasPorPagarService"/> es obligatorio por constructor, no opcional: recibir
 /// mercancía comprada y deberla son la misma operación, igual que pagar una factura y asentar el
-/// movimiento en el libro lo son en <see cref="CuentasPorPagarService.RegistrarPago"/>. Solo un
+/// movimiento en el libro lo son en <see cref="CuentasPorPagarService.RegistrarAbono"/>. Solo un
 /// <see cref="TipoEntrada.Ajuste"/> se salta ese paso, porque no hay nadie a quien deberle.
 /// </summary>
 public sealed class EntradasInventarioService
@@ -297,7 +297,8 @@ public sealed class EntradasInventarioService
             : $"Entrada de almacén {entrada.Numero}",
         FechaEmision = entrada.Fecha,
         FechaVencimiento = entrada.FechaVencimiento,
-        Monto = entrada.Lineas.Sum(l => l.Subtotal),
+        Monto = CalculoFiscal.Redondear(entrada.Lineas.Sum(l => l.Subtotal)),
+        MonedaDeuda = MonedaGasto.Usd,
         Lineas = entrada.Lineas.Select(l => new FacturaProveedorLinea
         {
             DestinoTexto = $"{l.ArticuloCodigo} · {l.ArticuloNombre}",

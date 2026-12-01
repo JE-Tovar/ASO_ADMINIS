@@ -27,6 +27,12 @@ public partial class VentaEditorView : UserControl
 
     private VentaEditorViewModel? Vm => DataContext as VentaEditorViewModel;
 
+    private void AutorizarDescuentos_Click(object sender, RoutedEventArgs e)
+    {
+        try { Vm?.AprobarDescuento(UsuarioDescuento.Text, ClaveDescuento.Password); }
+        finally { ClaveDescuento.Clear(); }
+    }
+
     private void CajaRif_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (Vm is not { } vm)

@@ -24,6 +24,40 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     private readonly Venta _original;
     private readonly VentasService _servicio;
     private readonly decimal _tasa;
+    private AprobacionDescuento? _aprobacionDescuento;
+    private string _descuentoGeneral = string.Empty;
+    private string _estadoDescuento = string.Empty;
+
+    public string DescuentoGeneral
+    {
+        get => _descuentoGeneral;
+        set { if (SetProperty(ref _descuentoGeneral, value)) Recalcular(); }
+    }
+
+    public string EstadoDescuento
+    {
+        get => _estadoDescuento;
+        private set => SetProperty(ref _estadoDescuento, value);
+    }
+
+    public string DescuentoTotalTexto => _calculado.DescuentoTotalBs > 0m
+        ? $"Descuento: Bs. {_calculado.DescuentoTotalBs:N2}" : string.Empty;
+
+    internal static decimal LeerDescuento(string texto) =>
+        string.IsNullOrWhiteSpace(texto) ? 0m : decimal.TryParse(texto, out var porcentaje) ? porcentaje : -1m;
+
+    public void AprobarDescuento(string usuario, string clave)
+    {
+        try
+        {
+            _aprobacionDescuento = _servicio.AutorizarDescuento(Construir(), usuario, clave);
+            EstadoDescuento = $"Aprobado por {_aprobacionDescuento.Nombre}";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or SesionRechazadaException)
+        {
+            EstadoDescuento = ex.Message;
+        }
+    }
 
     public VentaEditorViewModel(Venta original,
                                 IReadOnlyList<Articulo> articulos,
@@ -101,10 +135,37 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     public string TituloPagos => EsCredito ? "Pagos iniciales (opcionales)" : "Pagos";
 
     private DateTime _fechaVencimiento = DateTime.Today.AddDays(30);
+    private string _numeroCuotas = "1";
+    private OpcionFrecuencia _frecuencia = new(FrecuenciaCuotas.Mensual, "Mensual");
+    public sealed record OpcionFrecuencia(FrecuenciaCuotas Valor, string Texto);
+    public IReadOnlyList<OpcionFrecuencia> Frecuencias { get; } =
+        [new(FrecuenciaCuotas.Mensual, "Mensual"), new(FrecuenciaCuotas.Semanal, "Semanal"),
+         new(FrecuenciaCuotas.Quincenal, "Cada 15 días")];
+    public string NumeroCuotas
+    {
+        get => _numeroCuotas;
+        set { if (SetProperty(ref _numeroCuotas, value)) Recalcular(); }
+    }
+    private int CantidadCuotas => int.TryParse(NumeroCuotas, out var cantidad) ? cantidad : 0;
+    public OpcionFrecuencia Frecuencia
+    {
+        get => _frecuencia;
+        set { if (value is not null && SetProperty(ref _frecuencia, value)) Recalcular(); }
+    }
+    public string PlanCuotasTexto
+    {
+        get
+        {
+            var saldo = CalculoFiscal.Pendiente(_calculado);
+            return PlanCuotasCredito.Validar(CantidadCuotas, saldo, Frecuencia.Valor,
+                FechaVencimiento, DateTime.Today, out var ultima, out _) && saldo > 0m
+                ? $"Capital Bs {saldo:N2} · última cuota {ultima:dd/MM/yyyy}" : "";
+        }
+    }
     public DateTime FechaVencimiento
     {
         get => _fechaVencimiento;
-        set => SetProperty(ref _fechaVencimiento, value);
+        set { if (SetProperty(ref _fechaVencimiento, value)) Recalcular(); }
     }
 
     // ---------------------------------------------------------------- Cliente
@@ -436,7 +497,14 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         _calculado = Construir();
         try
         {
-            _servicio.Preparar(_calculado);
+            var medios = Pagos.Where(p => p.MetodoSeleccionado is not null)
+                .Select(p => p.MetodoSeleccionado!.Valor).Distinct().ToArray();
+            _servicio.Preparar(_calculado, medios.Length == 1 ? medios[0] : null, vistaPrevia: true);
+            if (_aprobacionDescuento is not null && !_servicio.DescuentoAprobado(_calculado))
+            {
+                _aprobacionDescuento = null;
+                EstadoDescuento = "El descuento cambió. Vuelva a solicitar aprobación.";
+            }
         }
         catch (InvalidOperationException)
         {
@@ -452,7 +520,8 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
                      nameof(ExentoTexto), nameof(BaseGeneralTexto), nameof(IvaGeneralTexto), nameof(BaseReducidaTexto),
                      nameof(IvaReducidaTexto), nameof(BaseAdicionalTexto), nameof(IvaAdicionalTexto), nameof(IgtfTexto),
                      nameof(TotalTexto), nameof(TotalUsdTexto), nameof(PagadoTexto), nameof(PendienteTexto),
-                     nameof(HayReducida), nameof(HayAdicional), nameof(HayIgtf), nameof(HayExento),
+                     nameof(HayReducida), nameof(HayAdicional), nameof(HayIgtf), nameof(HayExento), nameof(DescuentoTotalTexto),
+                     nameof(PlanCuotasTexto),
                      nameof(FaltaCobrar), nameof(HayVuelto), nameof(CobroCompleto), nameof(SinLineas)
                  })
             OnPropertyChanged(nombre);
@@ -504,7 +573,12 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         venta.Tipo = TipoDocumentoVenta.Factura;
         venta.CondicionPago = CondicionSeleccionada.Valor;
         venta.FechaVencimientoCredito = EsCredito ? FechaVencimiento.Date : null;
+        venta.FechaPrimeraCuota = EsCredito ? FechaVencimiento.Date : null;
+        venta.NumeroCuotas = EsCredito ? CantidadCuotas : 1;
+        venta.FrecuenciaCuotas = EsCredito ? Frecuencia.Valor : FrecuenciaCuotas.Mensual;
         venta.TasaCambioUsada = _tasa;
+        venta.DescuentoGeneralPorcentaje = LeerDescuento(DescuentoGeneral);
+        venta.AprobacionDescuento = _aprobacionDescuento;
         // El servicio lo confirma (o lo da de alta) al emitir.
         venta.ClienteId = _clienteCargado?.Id;
         venta.ClienteRif = (Rif.Normalizar(ClienteRif) ?? ClienteRif).Trim();
@@ -581,6 +655,12 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
     public string UnidadTexto => ArticuloSeleccionado?.UnidadCorta ?? string.Empty;
 
     private string _cantidad = string.Empty;
+    private string _descuento = string.Empty;
+    public string Descuento
+    {
+        get => _descuento;
+        set { if (SetProperty(ref _descuento, value)) Avisar(); }
+    }
     public string Cantidad
     {
         get => _cantidad;
@@ -638,6 +718,7 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
         PresentacionNombre = ArticuloSeleccionado.UnidadCorta,
         Factor = 1m,
         Cantidad = CantidadValor,
+        DescuentoPorcentaje = VentaEditorViewModel.LeerDescuento(Descuento),
         PrecioUnitarioUsd = PrecioValor,
         Alicuota = ArticuloSeleccionado.Alicuota
     };

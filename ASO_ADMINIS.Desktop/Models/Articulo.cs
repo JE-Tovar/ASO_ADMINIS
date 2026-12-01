@@ -124,6 +124,12 @@ public class Articulo : IEntidad<int>, IDeOrganizacion, IConVersion
     /// </summary>
     public decimal PrecioVentaBs { get; set; }
 
+    public decimal? UltimoCostoUnitarioUsd { get; set; }
+    public byte[]? FotoPendiente { get; set; }
+    public bool CambiarFoto { get; set; }
+
+    public string UltimoCostoUnitarioUsdTexto => UltimoCostoUnitarioUsd?.ToString("N4") ?? "—";
+
     /// <summary>
     /// NO se persiste (va con <c>Ignore</c> en el DbContext): depende de dos tablas enteras y el
     /// modelo no tiene acceso a la base. La rellena <c>InventarioService.RellenarExistencias</c>

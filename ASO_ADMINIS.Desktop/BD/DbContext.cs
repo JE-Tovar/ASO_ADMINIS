@@ -42,6 +42,7 @@ public class AsoAdminisDbContext : DbContext
     public DbSet<CuentaBancaria> CuentasBancarias { get; set; }
     public DbSet<MovimientoBanco> MovimientosBanco { get; set; }
     public DbSet<GastoVario> GastosVarios { get; set; }
+    public DbSet<ConceptoGastoFijo> ConceptosGastosFijos { get; set; }
 
     // ---- Inventario: almacén, entradas y salidas ----
     public DbSet<Articulo> Articulos { get; set; }
@@ -171,8 +172,41 @@ public class AsoAdminisDbContext : DbContext
             entity.Ignore(t => t.ValorTexto);
         });
 
+        modelBuilder.Entity<ReembolsoVenta>(entity =>
+        {
+            entity.ToTable("ReembolsosVenta");
+            entity.HasIndex(r => new { r.OrganizacionId, r.NotaCreditoId });
+            entity.HasIndex(r => new { r.OrganizacionId, r.TurnoId });
+            entity.Property(r => r.Monto).HasPrecision(18, 2);
+            entity.Property(r => r.MontoBs).HasPrecision(18, 2);
+            entity.Property(r => r.TasaBcv).HasPrecision(18, 4);
+            entity.Property(r => r.Referencia).HasMaxLength(60);
+            entity.Property(r => r.Motivo).HasMaxLength(500);
+            entity.Property(r => r.MotivoAnulacion).HasMaxLength(500);
+        });
+
+        modelBuilder.Entity<MovimientoCashea>(entity =>
+        {
+            entity.ToTable("MovimientosCashea");
+            entity.HasIndex(m => new { m.OrganizacionId, m.FacturaId, m.Referencia }).IsUnique();
+            entity.Property(m => m.Referencia).HasMaxLength(60);
+            entity.Property(m => m.MontoBs).HasPrecision(18, 2);
+            entity.Property(m => m.ComisionBs).HasPrecision(18, 2);
+            entity.Property(m => m.ReducePendienteBs).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<ReglaDescuentoPago>(entity =>
+        {
+            entity.ToTable("ReglasDescuentoPago");
+            entity.Property(r => r.Porcentaje).HasPrecision(5, 2);
+            entity.HasIndex(r => new { r.OrganizacionId, r.Metodo }).IsUnique();
+        });
+
         modelBuilder.Entity<Venta>(entity =>
         {
+            entity.Property(v => v.DescuentoGeneralPorcentaje).HasPrecision(5, 2);
+            entity.Property(v => v.DescuentoAutomaticoPorcentaje).HasPrecision(5, 2);
+            entity.Property(v => v.DescuentoAprobadoPor).HasMaxLength(160);
             entity.HasKey(v => v.Id);
             entity.Property(v => v.Numero).IsRequired().HasMaxLength(20);
             entity.Property(v => v.CajaCodigo).HasMaxLength(20);
@@ -235,6 +269,8 @@ public class AsoAdminisDbContext : DbContext
                 linea.Property(x => x.PrecioUnitario).HasColumnType("decimal(18,2)");
                 linea.Property(x => x.PorcentajeIva).HasColumnType("decimal(5,2)");
                 linea.Property(x => x.Monto).HasColumnType("decimal(18,2)");
+                linea.Property(x => x.DescuentoPorcentaje).HasPrecision(5, 2);
+                linea.Property(x => x.DescuentoBs).HasPrecision(18, 2);
                 linea.Property(x => x.Iva).HasColumnType("decimal(18,2)");
 
                 linea.Ignore(x => x.CantidadBase);
@@ -398,8 +434,25 @@ public class AsoAdminisDbContext : DbContext
             entity.Ignore(c => c.Etiqueta);
         });
 
+        modelBuilder.Entity<AbonoProveedor>(entity =>
+        {
+            entity.ToTable("AbonosProveedor");
+            entity.HasIndex(a => new { a.OrganizacionId, a.FacturaProveedorId });
+            entity.Property(a => a.CuentaNombre).HasMaxLength(120);
+            entity.Property(a => a.Referencia).HasMaxLength(60);
+            entity.Property(a => a.MotivoAnulacion).HasMaxLength(500);
+            entity.Property(a => a.MontoPago).HasPrecision(18, 2);
+            entity.Property(a => a.MontoAplicado).HasPrecision(18, 2);
+            entity.Property(a => a.MontoBs).HasPrecision(18, 2);
+            entity.Property(a => a.TasaBcv).HasPrecision(18, 4);
+        });
+
         modelBuilder.Entity<FacturaProveedor>(entity =>
         {
+            entity.Property(f => f.MontoAbonado).HasPrecision(18, 2);
+            entity.Property(f => f.TasaBcvPago).HasPrecision(18, 4);
+            entity.Property(f => f.MontoPagoBs).HasPrecision(18, 2);
+            entity.Property(f => f.MonedaPago).HasMaxLength(3);
             entity.HasKey(f => f.Id);
             entity.Property(f => f.NumeroDocumento).HasMaxLength(50);
             entity.Property(f => f.ProveedorNombre).HasMaxLength(150);
@@ -429,8 +482,18 @@ public class AsoAdminisDbContext : DbContext
             });
         });
 
+        modelBuilder.Entity<AplicacionSaldoCliente>(entity =>
+        {
+            entity.ToTable("AplicacionesSaldoCliente");
+            entity.HasIndex(a => new { a.OrganizacionId, a.CuentaOrigenId });
+            entity.HasIndex(a => new { a.OrganizacionId, a.CuentaDestinoId });
+            entity.Property(a => a.MontoBs).HasPrecision(18, 2);
+            entity.Property(a => a.MotivoReversion).HasMaxLength(500);
+        });
+
         modelBuilder.Entity<CuentaPorCobrar>(entity =>
         {
+            entity.Ignore(c => c.ProximoVencimiento);
             entity.HasKey(c => c.Id);
             entity.Property(c => c.NumeroFactura).IsRequired().HasMaxLength(30);
             entity.Property(c => c.ClienteRif).HasMaxLength(15);
@@ -549,8 +612,19 @@ public class AsoAdminisDbContext : DbContext
             entity.Ignore(m => m.ConciliacionTexto);
         });
 
+        modelBuilder.Entity<ConceptoGastoFijo>(entity =>
+        {
+            entity.Property(c => c.Nombre).HasMaxLength(200);
+            entity.Property(c => c.Categoria).HasMaxLength(80);
+            entity.Property(c => c.Beneficiario).HasMaxLength(120);
+            entity.Property(c => c.Version).IsRowVersion();
+            entity.HasIndex(c => c.OrganizacionId);
+        });
+
         modelBuilder.Entity<GastoVario>(entity =>
         {
+            entity.Property(g => g.TasaBcvPago).HasPrecision(18, 4);
+            entity.HasIndex(g => new { g.OrganizacionId, g.ConceptoGastoFijoId });
             entity.HasKey(g => g.Id);
             entity.Property(g => g.Numero).IsRequired().HasMaxLength(20);
             entity.Property(g => g.Categoria).IsRequired().HasMaxLength(60);
@@ -580,6 +654,13 @@ public class AsoAdminisDbContext : DbContext
 
         // ---- Inventario ----
 
+        modelBuilder.Entity<FotoArticulo>(entity =>
+        {
+            entity.ToTable("FotosArticulos");
+            entity.HasKey(f => f.ArticuloId);
+            entity.HasOne<Articulo>().WithOne().HasForeignKey<FotoArticulo>(f => f.ArticuloId);
+        });
+
         modelBuilder.Entity<Articulo>(entity =>
         {
             entity.HasKey(a => a.Id);
@@ -607,6 +688,9 @@ public class AsoAdminisDbContext : DbContext
             // Equivalente en bolívares: NO se persiste, lo calcula AlmacenViewModel con la tasa
             // vigente antes de pintar la grilla — mismo criterio que Existencia.
             entity.Ignore(a => a.PrecioVentaBs);
+            entity.Ignore(a => a.UltimoCostoUnitarioUsd);
+            entity.Ignore(a => a.FotoPendiente);
+            entity.Ignore(a => a.CambiarFoto);
             entity.Ignore(a => a.PrecioVentaTexto);
             entity.Ignore(a => a.PrecioVentaBsTexto);
 

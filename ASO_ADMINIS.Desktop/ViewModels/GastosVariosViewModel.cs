@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using ASO_ADMINIS.Desktop.BD;
 using ASO_ADMINIS.Desktop.Configuration;
 using ASO_ADMINIS.Desktop.Models;
 using ASO_ADMINIS.Desktop.Navigation;
@@ -41,7 +42,12 @@ public sealed class GastosVariosViewModel : PantallaCrudViewModel<GastoVario, in
 
         var banco = new BancoService(DataSourceFactory.CrearMovimientosBanco(),
                                      DataSourceFactory.CrearCuentasBancarias(), sesion);
-        _servicio = new GastosVariosService(gastos, banco, DataSourceFactory.CrearTasasCambio(), sesion);
+        _servicio = new GastosVariosService(gastos, banco, DataSourceFactory.CrearTasasCambio(), sesion,
+                                            new SqlConceptoGastoFijoDataSource());
+
+        GestionarConceptosCommand = new RelayCommand(GestionarConceptos,
+            () => EsGastoFijo && sesion.Puede(Permisos.GastosVarios.GestionarConceptos));
+        CargarConceptosHistorial();
 
         CambiarFiltroCommand = new RelayCommand<string>(filtro =>
         {
@@ -51,12 +57,49 @@ public sealed class GastosVariosViewModel : PantallaCrudViewModel<GastoVario, in
         });
 
         AnularCommand = new RelayCommand(Anular,
-            () => SelectedItem is { } g && _servicio.PuedeAnular(g)
+            () => SelectedItem is { } g && CoincideOrigen(g) && _servicio.PuedeAnular(g)
                   && _sesionActual.Puede(Permisos.Finanzas.Anular));
+        ItemsView.Refresh();
     }
 
     public ICommand CambiarFiltroCommand { get; }
     public ICommand AnularCommand { get; }
+    public ICommand GestionarConceptosCommand { get; }
+    public bool EsGastoFijo => Submodulo?.Clave == "Finanzas.GastosFijos";
+    public IReadOnlyList<ConceptoGastoFijo> ConceptosHistorial { get; private set; } = [];
+
+    private int _conceptoHistorialId;
+    public int ConceptoHistorialId
+    {
+        get => _conceptoHistorialId;
+        set { if (SetProperty(ref _conceptoHistorialId, value)) ItemsView.Refresh(); }
+    }
+
+    private void CargarConceptosHistorial()
+    {
+        if (!EsGastoFijo)
+            return;
+        ConceptosHistorial = [new ConceptoGastoFijo { Nombre = "Todos los conceptos" }, .. _servicio.Conceptos()];
+        OnPropertyChanged(nameof(ConceptosHistorial));
+        OnPropertyChanged(nameof(ConceptoHistorialId));
+    }
+
+    private void GestionarConceptos()
+    {
+        var editor = new ConceptoGastoFijoEditorViewModel(_servicio.Conceptos());
+        if (!_dialogos.MostrarEditor(editor))
+            return;
+
+        try
+        {
+            _servicio.GuardarConcepto(editor.ObtenerResultado());
+            CargarConceptosHistorial();
+        }
+        catch (InvalidOperationException ex)
+        {
+            _dialogos.Informar("No se pudo guardar el concepto", ex.Message);
+        }
+    }
 
     /// <summary>Lo vigente del mes en curso, en Bs: la pregunta que se hace al abrir la pantalla.</summary>
     public string Resumen
@@ -64,7 +107,7 @@ public sealed class GastosVariosViewModel : PantallaCrudViewModel<GastoVario, in
         get
         {
             var inicioMes = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
-            var delMes = Items.Where(g => g.Vigente && g.Fecha >= inicioMes).ToList();
+            var delMes = Items.Where(g => CoincideOrigen(g) && g.Vigente && g.Fecha >= inicioMes).ToList();
             return $"{delMes.Count} gasto(s) este mes · Bs. {delMes.Sum(g => g.MontoBs):N2}";
         }
     }
@@ -78,14 +121,18 @@ public sealed class GastosVariosViewModel : PantallaCrudViewModel<GastoVario, in
         || item.Beneficiario.Contains(texto, StringComparison.OrdinalIgnoreCase)
         || item.Referencia.Contains(texto, StringComparison.OrdinalIgnoreCase);
 
-    protected override bool PasaFiltroExtra(GastoVario item) => _filtro switch
+    private bool CoincideOrigen(GastoVario item) => item.ConceptoGastoFijoId.HasValue == EsGastoFijo;
+
+    protected override bool PasaFiltroExtra(GastoVario item) =>
+        CoincideOrigen(item) && (ConceptoHistorialId == 0 || item.ConceptoGastoFijoId == ConceptoHistorialId)
+        && (_filtro switch
     {
         "Este mes" => item.Vigente && item.Fecha.Year == DateTime.Today.Year && item.Fecha.Month == DateTime.Today.Month,
         "En Bs" => item.Vigente && item.Moneda == MonedaGasto.Bs,
         "En US$" => item.Vigente && item.Moneda == MonedaGasto.Usd,
         "Anulados" => item.Estado == EstadoGastoVario.Anulado,
         _ => true
-    };
+    });
 
     protected override bool PuedeEditar(GastoVario item) => false;
 
@@ -102,7 +149,7 @@ public sealed class GastosVariosViewModel : PantallaCrudViewModel<GastoVario, in
     };
 
     protected override CrudEditorViewModelBase<GastoVario> CrearEditor(GastoVario item) =>
-        new GastoVarioEditorViewModel(item, _servicio);
+        new GastoVarioEditorViewModel(item, _servicio, EsGastoFijo);
 
     /// <summary>El alta pasa por el servicio: numera, congela la tasa y asienta en Banco.</summary>
     protected override void Agregar()
@@ -117,7 +164,7 @@ public sealed class GastosVariosViewModel : PantallaCrudViewModel<GastoVario, in
 
     private void Anular()
     {
-        if (SelectedItem is not { } gasto)
+        if (SelectedItem is not { } gasto || !CoincideOrigen(gasto))
             return;
 
         var editor = new MotivoEditorViewModel(
@@ -162,11 +209,14 @@ public sealed class GastoVarioEditorViewModel : CrudEditorViewModelBase<GastoVar
     private readonly GastosVariosService _servicio;
     private readonly IReadOnlyList<CuentaBancaria> _cuentas;
 
-    public GastoVarioEditorViewModel(GastoVario original, GastosVariosService servicio)
+    public GastoVarioEditorViewModel(GastoVario original, GastosVariosService servicio, bool esGastoFijo = false)
     {
         _original = original;
         _servicio = servicio;
         _cuentas = servicio.CuentasActivas();
+        EsGastoFijo = esGastoFijo;
+        ConceptosFijos = esGastoFijo ? servicio.Conceptos().Where(c => c.Activo).ToList() : [];
+        ConceptoFijoSeleccionado = ConceptosFijos.FirstOrDefault();
 
         Categorias = servicio.CategoriasSugeridas();
         _fecha = original.Fecha == default ? DateTime.Today : original.Fecha;
@@ -174,7 +224,16 @@ public sealed class GastoVarioEditorViewModel : CrudEditorViewModelBase<GastoVar
         ActualizarOpcionesDePago();
     }
 
-    public override string Titulo => "Registrar gasto vario";
+    public override string Titulo => EsGastoFijo ? "Registrar gasto fijo" : "Registrar gasto vario";
+    public bool EsGastoFijo { get; }
+    public bool EsGastoVario => !EsGastoFijo;
+    public IReadOnlyList<ConceptoGastoFijo> ConceptosFijos { get; }
+    private ConceptoGastoFijo? _conceptoFijoSeleccionado;
+    public ConceptoGastoFijo? ConceptoFijoSeleccionado
+    {
+        get => _conceptoFijoSeleccionado;
+        set => SetProperty(ref _conceptoFijoSeleccionado, value);
+    }
     public override double AnchoEditor => Ancho.Estandar;
     public override string TextoAccion => "Registrar gasto";
 
@@ -264,7 +323,9 @@ public sealed class GastoVarioEditorViewModel : CrudEditorViewModelBase<GastoVar
         get
         {
             if (MonedaSeleccionada.Valor == MonedaGasto.Bs)
-                return $"Bs. {MontoValor:N2}";
+                return _servicio.TasaAplicable(Fecha) is { } bcv
+                    ? $"Bs. {MontoValor:N2} (tasa BCV {bcv:N4})"
+                    : $"Bs. {MontoValor:N2} · Sin tasa BCV aplicable";
 
             var (tasa, bs) = _servicio.Convertir(MonedaGasto.Usd, MontoValor, Fecha);
             return tasa > 0
@@ -291,6 +352,12 @@ public sealed class GastoVarioEditorViewModel : CrudEditorViewModelBase<GastoVar
 
     protected override bool Validar(out string? error)
     {
+        if (EsGastoFijo && ConceptoFijoSeleccionado is null)
+        {
+            error = "Seleccione un concepto activo. Si no hay ninguno, créelo en Gestionar conceptos.";
+            return false;
+        }
+
         if (!decimal.TryParse(Monto, out var monto) || monto <= 0)
         {
             error = "Escriba un monto válido mayor que cero.";
@@ -311,6 +378,13 @@ public sealed class GastoVarioEditorViewModel : CrudEditorViewModelBase<GastoVar
         gasto.Moneda = MonedaSeleccionada.Valor;
         gasto.Monto = MontoValor;
         gasto.CuentaId = PagoSeleccionado?.CuentaId;
+        if (ConceptoFijoSeleccionado is { } fijo)
+        {
+            gasto.ConceptoGastoFijoId = fijo.Id;
+            gasto.Concepto = fijo.Nombre;
+            gasto.Categoria = fijo.Categoria;
+            gasto.Beneficiario = fijo.Beneficiario;
+        }
         return gasto;
     }
 }

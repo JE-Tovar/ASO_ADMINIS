@@ -34,7 +34,8 @@ public sealed class FacturasProveedorCrudViewModel : CrudViewModelBase<FacturaPr
         _sesionActual = sesion;
         _banco = new BancoService(DataSourceFactory.CrearMovimientosBanco(),
                                   DataSourceFactory.CrearCuentasBancarias(), sesion);
-        _servicio = new CuentasPorPagarService(facturas, _banco, sesion);
+        _servicio = new CuentasPorPagarService(facturas, _banco, sesion, DataSourceFactory.CrearTasasCambio(),
+            DataSourceFactory.CrearAbonosProveedor());
 
         CambiarFiltroEstadoCommand = new RelayCommand<string>(filtro =>
         {
@@ -47,15 +48,24 @@ public sealed class FacturasProveedorCrudViewModel : CrudViewModelBase<FacturaPr
 
         AnularCommand = new RelayCommand(Anular,
             () => SelectedItem is { } f && _servicio.PuedeAnular(f) && _sesionActual.Puede("Finanzas.Anular"));
+        HistorialCommand = new RelayCommand(VerHistorial, () => SelectedItem is not null);
     }
 
     public ICommand CambiarFiltroEstadoCommand { get; }
     public ICommand RegistrarPagoCommand { get; }
     public ICommand AnularCommand { get; }
+    public ICommand HistorialCommand { get; }
 
     /// <summary>Estado de la deuda, visible sin ir al dashboard del módulo.</summary>
-    public string ResumenDeuda =>
-        $"Por pagar {_servicio.TotalPorPagar():N2} · vencido {_servicio.TotalVencido():N2}";
+    public string ResumenDeuda
+    {
+        get
+        {
+            var saldos = _servicio.Saldos();
+            return $"Por pagar {ImportesPorMoneda.Texto(saldos)}{ImportesPorMoneda.ReferenciaTexto(saldos, _servicio.Tasa(DateTime.Today))}" +
+                $" · vencido {ImportesPorMoneda.Texto(_servicio.Saldos(soloVencidos: true))}";
+        }
+    }
 
     protected override string ModuloPermiso => "FacturasProveedor";
 
@@ -80,6 +90,27 @@ public sealed class FacturasProveedorCrudViewModel : CrudViewModelBase<FacturaPr
 
     protected override bool PuedeEliminar(FacturaProveedor item) => _servicio.PuedeEliminar(item);
 
+    protected override void Editar()
+    {
+        if (SelectedItem is not { } factura)
+            return;
+        var editor = CrearEditor(factura);
+        if (_dialogos.MostrarEditor(editor))
+            Intentar("No se pudo editar la factura", () => _servicio.Actualizar(editor.ObtenerResultado()));
+    }
+
+    protected override void Eliminar()
+    {
+        if (SelectedItem is { } factura && _dialogos.Confirmar("Eliminar factura", MensajeConfirmarEliminar(factura)))
+            Intentar("No se pudo eliminar la factura", () => _servicio.Eliminar(factura.Id));
+    }
+
+    private void VerHistorial()
+    {
+        if (SelectedItem is { } factura)
+            _dialogos.MostrarEditor(new HistorialAbonosProveedorViewModel(factura, _servicio, _dialogos, _sesionActual));
+    }
+
     protected override FacturaProveedor CrearNuevo() => new()
     {
         FechaEmision = DateTime.Today,
@@ -102,19 +133,15 @@ public sealed class FacturasProveedorCrudViewModel : CrudViewModelBase<FacturaPr
         if (SelectedItem is not { } factura)
             return;
 
-        var editor = new AsientoBancoEditorViewModel(
-            $"Registrar pago de la factura Nº {factura.NumeroDocumento}",
-            $"{factura.ProveedorNombre} — {factura.Descripcion}",
-            factura.Monto,
-            esEntrada: false,
-            _banco.CuentasActivas(),
-            "Registrar pago");
+        var vieneDeAlmacen = factura.MonedaDeuda is null &&
+            DataSourceFactory.CrearEntradasInventario().GetByFacturaProveedor(factura.Id).Any();
+        var editor = new AbonoProveedorEditorViewModel(factura, _banco.CuentasActivas(), _servicio.Tasa, vieneDeAlmacen);
 
         if (!_dialogos.MostrarEditor(editor))
             return;
 
-        Aplicar(() => _servicio.RegistrarPago(factura, editor.Resultado,
-                                              _sesionActual.UsuarioActual?.Id ?? 0));
+        Aplicar(() => _servicio.RegistrarAbono(factura.Id, editor.Asiento, editor.MontoValor, editor.Saldar,
+            editor.Moneda?.Valor, _sesionActual.UsuarioActual?.Id ?? 0, factura.Saldo, editor.CotizacionConfirmada));
     }
 
     private void Anular()

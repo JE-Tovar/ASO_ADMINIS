@@ -17,12 +17,11 @@ namespace ASO_ADMINIS.Desktop.Services;
 /// </list>
 ///
 /// Lo esperado es: el fondo + el efectivo cobrado en las facturas vigentes del turno + los
-/// recibos de cuentas por cobrar vigentes de ESTE turno − el vuelto (que se da en bolívares).
-/// Las notas de crédito no llevan pagos en el modelo, así que no restan: un reintegro en efectivo
-/// se anota en las observaciones del cierre.
+/// recibos de cuentas por cobrar vigentes de este turno, menos el vuelto y los reembolsos en efectivo.
 /// </summary>
 public sealed class TurnosService(ITurnoDataSource turnos, IVentaDataSource ventas, ISesionActual sesion,
-                                  ICobroClienteDataSource? cobros = null)
+                                  ICobroClienteDataSource? cobros = null,
+                                  ICrudDataSource<ReembolsoVenta, int>? reembolsos = null)
 {
     /// <summary>El turno abierto de la caja de la sesión, sea de quien sea.</summary>
     public Turno? TurnoAbierto() =>
@@ -96,18 +95,25 @@ public sealed class TurnosService(ITurnoDataSource turnos, IVentaDataSource vent
             .ToList();
 
         var cobranzas = cobros?.GetByTurno(turno.Id).Where(c => c.Vigente).ToList() ?? [];
+        var devuelto = reembolsos?.GetAll().Where(r => r.TurnoId == turno.Id && r.FechaAnulacion is null).ToList() ?? [];
         var bs = turno.FondoBs
                  + facturas.SelectMany(v => v.Pagos).Where(p => p.Metodo == MetodoPago.EfectivoBs).Sum(p => p.MontoBs)
                  + cobranzas.Where(c => c.Metodo == MetodoPago.EfectivoBs).Sum(c => c.MontoBs)
-                 - facturas.Sum(v => v.Vuelto);
+                 - facturas.Sum(v => v.Vuelto)
+                 - devuelto.Where(r => r.Moneda == MonedaGasto.Bs).Sum(r => r.Monto);
         var divisa = turno.FondoDivisa
                      + facturas.SelectMany(v => v.Pagos).Where(p => p.Metodo == MetodoPago.EfectivoDivisa).Sum(p => p.MontoDivisa)
-                     + cobranzas.Where(c => c.Metodo == MetodoPago.EfectivoDivisa).Sum(c => c.MontoDivisa);
+                     + cobranzas.Where(c => c.Metodo == MetodoPago.EfectivoDivisa).Sum(c => c.MontoDivisa)
+                     - devuelto.Where(r => r.Moneda == MonedaGasto.Usd).Sum(r => r.Monto);
 
         return (bs, divisa);
     }
 
-    public Turno Cerrar(Turno turno, decimal contadoBs, decimal contadoDivisa, string observaciones)
+    public Turno Cerrar(Turno turno, decimal contadoBs, decimal contadoDivisa, string observaciones) =>
+        UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos,
+            () => CerrarBajoCandado(turno, contadoBs, contadoDivisa, observaciones));
+
+    private Turno CerrarBajoCandado(Turno turno, decimal contadoBs, decimal contadoDivisa, string observaciones)
     {
         var usuario = sesion.UsuarioActual
             ?? throw new InvalidOperationException("No hay sesión iniciada.");

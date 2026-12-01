@@ -123,9 +123,13 @@ public static class MatrizPermisos
             Permisos.Ver("Reportes.Gastos"),
 
             Permisos.Ventas.NotaCredito,
+            Permisos.Ventas.Reembolsar,
+            Permisos.Ventas.ConciliarCashea,
+            Permisos.Ver("Finanzas.Cashea"),
             Permisos.Ventas.VenderACredito,
             Permisos.CuentasPorCobrar.Cobrar,
             Permisos.CuentasPorCobrar.AnularCobro,
+            Permisos.CuentasPorCobrar.AplicarSaldo,
             Permisos.Ver("Finanzas.CuentasPorCobrar"),
             Permisos.Ventas.NotaDebito,
             Permisos.Ventas.Contingencia,
@@ -141,6 +145,7 @@ public static class MatrizPermisos
             Permisos.Finanzas.Anular,
 
             Permisos.Ver("Finanzas.GastosVarios"),
+            Permisos.Ver("Finanzas.GastosFijos"),
             Permisos.GastosVarios.Crear,
 
             Permisos.Banco.Crear,

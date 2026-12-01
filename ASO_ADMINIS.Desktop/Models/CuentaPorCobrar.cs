@@ -7,6 +7,13 @@ public enum CondicionVenta
     Credito
 }
 
+public enum FrecuenciaCuotas
+{
+    Mensual,
+    Semanal,
+    Quincenal
+}
+
 /// <summary>Estado financiero de la deuda. El vencimiento es una condición derivada de la fecha.</summary>
 public enum EstadoCuentaPorCobrar
 {
@@ -30,7 +37,13 @@ public enum TipoMovimientoCuentaPorCobrar
     AnulacionCobro,
     RetencionIva,
     NotaCredito,
-    NotaDebito
+    NotaDebito,
+    Reembolso,
+    AnulacionReembolso,
+    SaldoFavorEntregado,
+    SaldoFavorRecibido,
+    ReversionSaldoFavorEntregado,
+    ReversionSaldoFavorRecibido
 }
 
 /// <summary>
@@ -49,6 +62,10 @@ public class CuentaPorCobrar : IEntidad<int>, IDeOrganizacion, IConVersion
     public string ClienteNombre { get; set; } = string.Empty;
     public DateTime FechaEmision { get; set; }
     public DateTime FechaVencimiento { get; set; }
+    public DateTime? FechaPrimeraCuota { get; set; }
+    public int NumeroCuotas { get; set; } = 1;
+    public FrecuenciaCuotas FrecuenciaCuotas { get; set; }
+    public DateTime? ProximoVencimiento { get; set; }
     public decimal TotalFacturaBs { get; set; }
     public decimal PagoInicialBs { get; set; }
     public decimal SaldoBs { get; set; }
@@ -64,9 +81,9 @@ public class CuentaPorCobrar : IEntidad<int>, IDeOrganizacion, IConVersion
 
     public bool EstaVencida => Estado == EstadoCuentaPorCobrar.Pendiente
         && SaldoBs > 0
-        && FechaVencimiento.Date < DateTime.Today;
+        && (ProximoVencimiento ?? FechaVencimiento).Date < DateTime.Today;
 
-    public int DiasParaVencer => (FechaVencimiento.Date - DateTime.Today).Days;
+    public int DiasParaVencer => ((ProximoVencimiento ?? FechaVencimiento).Date - DateTime.Today).Days;
     public string EstadoTexto => EstaVencida ? "Vencida" : Estado switch
     {
         EstadoCuentaPorCobrar.Pendiente => "Pendiente",
@@ -76,6 +93,8 @@ public class CuentaPorCobrar : IEntidad<int>, IDeOrganizacion, IConVersion
     public string ClienteTexto => $"{ClienteRif} · {ClienteNombre}";
     public string EmisionTexto => FechaEmision.ToString("dd/MM/yyyy");
     public string VencimientoTexto => FechaVencimiento.ToString("dd/MM/yyyy");
+    public string ProximoVencimientoTexto => Estado == EstadoCuentaPorCobrar.Pendiente
+        ? (ProximoVencimiento ?? FechaVencimiento).ToString("dd/MM/yyyy") : "—";
     public string TotalTexto => TotalFacturaBs.ToString("N2");
     public string SaldoTexto => SaldoBs.ToString("N2");
     public string SaldoUsdTexto => SaldoUsdReferencia.ToString("N2");
@@ -134,6 +153,7 @@ public class MovimientoCuentaPorCobrar : IEntidad<int>, IDeOrganizacion
     public int CuentaPorCobrarId { get; set; }
     public int? CobroClienteId { get; set; }
     public int? DocumentoVentaId { get; set; }
+    public int? AplicacionSaldoId { get; set; }
     public string DocumentoOrigen { get; set; } = string.Empty;
     public DateTime Fecha { get; set; }
     public TipoMovimientoCuentaPorCobrar Tipo { get; set; }
@@ -144,7 +164,9 @@ public class MovimientoCuentaPorCobrar : IEntidad<int>, IDeOrganizacion
 
     public decimal EfectoBs => Tipo is TipoMovimientoCuentaPorCobrar.Cobro
         or TipoMovimientoCuentaPorCobrar.RetencionIva
-        or TipoMovimientoCuentaPorCobrar.NotaCredito ? -MontoBs : MontoBs;
+        or TipoMovimientoCuentaPorCobrar.NotaCredito or TipoMovimientoCuentaPorCobrar.AnulacionReembolso
+        or TipoMovimientoCuentaPorCobrar.SaldoFavorRecibido or TipoMovimientoCuentaPorCobrar.ReversionSaldoFavorEntregado
+        ? -MontoBs : MontoBs;
     public string TipoTexto => Tipo switch
     {
         TipoMovimientoCuentaPorCobrar.Apertura => "Apertura",
@@ -152,6 +174,12 @@ public class MovimientoCuentaPorCobrar : IEntidad<int>, IDeOrganizacion
         TipoMovimientoCuentaPorCobrar.AnulacionCobro => "Anulación de cobro",
         TipoMovimientoCuentaPorCobrar.RetencionIva => "Retención de IVA",
         TipoMovimientoCuentaPorCobrar.NotaCredito => "Nota de crédito",
+        TipoMovimientoCuentaPorCobrar.Reembolso => "Reembolso",
+        TipoMovimientoCuentaPorCobrar.AnulacionReembolso => "Anulación de reembolso",
+        TipoMovimientoCuentaPorCobrar.SaldoFavorEntregado => "Saldo a favor aplicado",
+        TipoMovimientoCuentaPorCobrar.SaldoFavorRecibido => "Saldo a favor recibido",
+        TipoMovimientoCuentaPorCobrar.ReversionSaldoFavorEntregado => "Reversión de saldo aplicado",
+        TipoMovimientoCuentaPorCobrar.ReversionSaldoFavorRecibido => "Reversión de saldo recibido",
         _ => "Nota de débito"
     };
     public string FechaTexto => Fecha.ToString("dd/MM/yyyy");

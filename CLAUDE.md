@@ -198,20 +198,17 @@ llega) y **Salidas** (boletos de salida). Las decisiones que no se deducen del c
 - **El stock inicial se carga con una entrada de tipo `Ajuste`**, que es el único tipo que no
   genera cuenta por pagar. Un ajuste negativo es una salida con motivo `Merma` o `Traslado`; no
   hay entradas con cantidad negativa.
-- **Registrar una entrada de compra crea su cuenta por pagar en Finanzas**, y la dependencia no es
-  opcional: `EntradasInventarioService` exige `CuentasPorPagarService` por constructor, igual que
-  éste exige `BancoService`. La factura se escribe **antes** que la entrada, por el mismo motivo
-  que el asiento de banco va antes de marcar una factura pagada: es la operación que puede
-  rechazar. Si aun así la entrada fallara al guardarse, se retira la factura recién creada — no
-  hay transacción que abarque las dos tablas, porque cada fuente de datos abre su propio contexto.
+- **Registrar una entrada de compra crea su cuenta por pagar en US$ en Finanzas.**
+  `EntradasInventarioService` usa `CuentasPorPagarService` y guarda la factura y la entrada
+  en la misma unidad de trabajo.
 - **El anti-duplicado ya existía**: `CuentasPorPagarService.Validar` rechaza un número de documento
   repetido para el mismo proveedor, que es exactamente el caso "la misma factura se cargó dos
   veces". No hizo falta un `GetByOrigen` como el de Banco.
 - **El comercio de una compra externa entra al padrón de proveedores** (se busca por nombre, se da
   de alta solo si no estaba), porque la deuda tiene que quedar a nombre de alguien y así se paga
   por el camino de siempre. Riesgo conocido: un nombre mal escrito crea un proveedor duplicado.
-- **Anular una entrada** exige dos cosas, comprobadas antes de escribir nada: que el almacén no
-  quede en negativo, y que su factura no esté ya pagada (eso se deshace con una nota de crédito).
+- **Anular una entrada** exige que el almacén no quede en negativo y que la factura vinculada
+  esté libre de abonos vigentes.
   Anular una salida no exige nada: la existencia vuelve sola porque el kardex ignora lo anulado.
 - **Borrar un artículo** (2026-11-13, `InventarioService.PuedeEliminar`): sin movimientos,
   siempre; con movimientos, solo si está inactivo y con existencia cero. El historial no se
@@ -378,9 +375,10 @@ digitales** y las **máquinas fiscales** con autorización previa. El papel qued
   - **Cobranzas:** parciales o totales, sin sobrepago. Efectivo exige turno abierto propio y entra
     en su arqueo; los métodos bancarios crean una entrada en Banco por recibo. Anular exige motivo,
     revierte saldo y asiento, y se bloquea si el turno está cerrado o el asiento conciliado.
-  - **Ajustes:** notas de crédito/débito y retenciones de IVA mueven el saldo en la misma
-    transacción de su documento. Una nota posterior al cobro total puede dejar `SaldoAFavor`; no
-    hay cuotas, intereses, mora ni límites automáticos.
+  - **Cuotas y ajustes:** el calendario en Bs se fija al emitir, después del anticipo. Los
+    cobros, las notas de crédito y las retenciones cubren primero las cuotas más antiguas.
+    Las notas de débito agregan un cargo. Los saldos a favor pueden aplicarse a otra cuenta
+    del mismo cliente y revertirse desde el estado de cuenta.
   - **IGTF temporal:** para contribuyente especial se bloquean los cobros posteriores en divisas
     hasta acordar su tratamiento con el contador/proveedor fiscal. Los anticipos en divisas de la
     factura conservan el cálculo de IGTF ya existente.
@@ -815,7 +813,17 @@ cambiar contraseña) y **Aplicación** (hoy solo "abrir en la última sección";
 propio porque no decide nada del negocio). Las preferencias NO van a la base de datos: viven en
 `%AppData%\ASO Adminis\ajustes.json` (`Models/AjustesApp.cs` + `Configuration/AjustesStoreJson.cs`).
 
-## Lista maestra de pendientes (actualizada 2026-11-26)
+## Lista maestra de pendientes (actualizada 2026-12-01)
+
+| Paso acordado | Estado | Alcance |
+|---|---|---|
+| 1. Talonario y emisión fiscal | Pendiente | Confirmar el uso del talonario en ventas habituales y elegir el medio fiscal real para implementar su conector. |
+| 2. Tasa BCV y costo de compra | Implementado | Tasa histórica en los reportes de ventas y en el CSV del libro. Último costo unitario en US$ en Almacén. |
+| 3. Permisos, migraciones y respaldos | Pendiente | Revalidar permisos en servicios de escritura, bloquear cajas con código antiguo y agregar migración controlada y restauración del respaldo portable. |
+| 4. Gastos fijos y Libro de gastos | Implementado | Conceptos, pagos y tasas históricas. Libro de gastos con filtros y CSV. |
+| 5. Descuentos, Cashea y reembolsos | Implementado | Descuentos manuales autorizados y automáticos por medio de pago, conciliación manual de Cashea, reembolsos y ficha con foto opcional. |
+| Compras, Banco y Crédito · primera fase | Implementado | Abonos a proveedores en Bs y US$, Banco por moneda, cuotas, antigüedad y traspaso reversible de saldo a favor. |
+| Compras, Banco y Crédito · segunda fase | Pendiente | Notas y desglose fiscal de compras, transferencias entre monedas, ISLR recibido, intereses, recargos de mora y límites de crédito. |
 
 Esta sección reúne las brechas fiscales, las mejoras generales y las decisiones de negocio antes
 repartidas entre «PROVISIONAL», «Próximo paso sugerido» y el plan empresarial. Las prioridades son:
@@ -909,19 +917,23 @@ revisión fiscal quedan también estos trabajos diferidos:
   `Rif.cs` acepta actualmente RIF V/E/J/P/G y cédulas V/E, y solo valida el dígito verificador, no la
   existencia del contribuyente. No asumir que existe una API pública oficial de consulta; si se agrega
   verificación, guardar quién la hizo y cuándo.
-- [ ] **Devolución de dinero:** una NC reingresa inventario y ajusta CxC, pero no genera un egreso de
-  caja/banco cuando la venta ya estaba cobrada. Definir reembolso, permiso, turno y efecto en el arqueo.
-- [ ] **Compras y CxP:** los pagos a proveedores solo pueden ser totales. Faltan pagos parciales, notas
-  del proveedor y desglose de base/IVA y control fiscal en compras. Si se cubre todo el ciclo y la
-  organización es agente, agregar libro de compras y comprobantes propios de retención de IVA/ISLR.
+- [x] **Devolución de dinero:** desde una nota de crédito se pueden registrar reembolsos parciales
+  o totales en Bs o US$ con el permiso de reembolso. El efectivo sale del turno propio, el pago
+  bancario genera un egreso y los reembolsos de ventas a crédito consumen el saldo a favor.
+- [x] **Abonos a proveedores:** pagos parciales y totales en Bs o US$, conversión a la tasa
+  del abono, historial reversible y una fila por abono vigente en el Libro de gastos.
+- [ ] **Compras y CxP:** faltan notas del proveedor y desglose de base/IVA y control fiscal.
+  Si se cubre todo el ciclo y la organización es agente, agregar libro de compras y
+  comprobantes propios de retención de IVA/ISLR.
 - [ ] **ISLR recibido:** registrar retenciones de clientes sobre servicios; no modifican la factura ni
   el libro de ventas.
-- [ ] **Crédito:** cuotas, intereses, mora, límites, recordatorios/antigüedad y aplicación del saldo a
-  favor son mejoras comerciales, no requisitos universales. El esquema en Bs con referencia US$ a tasa
-  de emisión y recibos administrativos posteriores se mantiene.
-- [ ] **Banco multimoneda:** `BancoService.DisponibleTotal()` suma saldos de monedas distintas sin
-  convertir y las transferencias entre monedas están bloqueadas. Definir moneda de consolidación y tasa
-  antes de usar ese total con cuentas en Bs y US$.
+- [x] **Cuotas y seguimiento de crédito:** vencimientos, antigüedad del saldo y aplicación
+  reversible del saldo a favor entre cuentas del mismo cliente.
+- [ ] **Crédito:** intereses, recargos de mora y límites.
+- [x] **Banco multimoneda:** saldos por moneda y equivalente referencial en Bs cuando existe
+  una tasa compatible. Finanzas también separa las deudas por moneda.
+- [ ] **Transferencias entre monedas:** definir la tasa, los importes de origen y destino y el
+  tratamiento de la diferencia cambiaria.
 - [ ] **Autorización en servicios:** las escrituras del CRUD genérico llaman directamente a
   `IDataSource`; `CanExecute` limita la UI, pero el servicio no revalida el permiso. Llevar esas
   escrituras detrás de servicios de dominio y repetir allí la autorización; aplicarlo también a módulos nuevos.
@@ -932,9 +944,11 @@ revisión fiscal quedan también estos trabajos diferidos:
   con respaldo previo y solo desde el servidor o con permiso; no automáticamente en la primera caja que abra.
 - [ ] **Restauración y continuidad:** falta el importador/restaurador del `.zip` portable de respaldos.
   Mantener copias externas y probar restauraciones reales; la exportación por sí sola no demuestra recuperación.
-- [ ] **Pruebas manuales:** en una instalación real recorrer Cajas, Mi turno, Bitácora, Respaldos y
-  bloqueo por inactividad, más el ciclo de crédito: factura con/sin anticipo, abonos parciales y totales,
-  anulación de cobros, notas y retenciones. Las pruebas automatizadas no sustituyen este recorrido.
+- [ ] **Pruebas manuales en una instalación:** recorrer Cajas, Mi turno, Bitácora, Respaldos y el
+  bloqueo por inactividad. En Ventas, comprobar descuentos, Cashea, notas, reembolsos y
+  retenciones. En Finanzas, comprobar abonos a proveedores y su anulación, conciliación,
+  saldos por moneda, cuotas, cobros y aplicación y reversión de saldos a favor. Verificar el
+  Libro de gastos y la consulta de fotos desde otra caja.
 
 ### P2 · Arquitectura, entrega y personalización
 
@@ -963,14 +977,47 @@ No son faltantes universales ni deben presentarse como mandato legal sin confirm
 
 - Cotizaciones, pedidos, guías de despacho y contabilidad.
 - Series, operaciones por cuenta de terceros, exportaciones y reglas sectoriales.
-- Descuentos/cargos: si se incorporan, el documento debe describirlos y valorarlos.
+- Cargos adicionales al facturar, si el negocio los necesita.
 - Balanza: etiquetas con precio en lugar de peso y conexión USB/serie, si el comercio la utiliza.
 - Actualizar README y guías al incorporar cualquiera de estos módulos.
+
+### Condiciones solicitadas por el cliente
+
+- [ ] **Número de factura según el talonario de la empresa.** En contingencia ya se captura el
+  número de factura impreso y se valida el número de control contra el rango del talonario. En
+  emisión normal el emisor asigna el número fiscal y el sistema lleva un correlativo interno
+  aparte. Confirmar si el talonario se usa solo en contingencia o también en la operación
+  habitual. Cubrir el flujo que corresponda y validar el número impreso, su serie y duplicados.
+- [x] **Libro de gastos.** Incluye pagos a proveedores, gastos varios y gastos fijos en
+  pantalla y CSV. Las facturas generadas desde entradas aparecen por Proveedores y los
+  asientos derivados de Banco no se cuentan otra vez.
+- [x] **Gastos fijos en Finanzas.** Catálogo de conceptos recurrentes con alta, edición y
+  desactivación. Los pagos se registran manualmente y se pueden consultar por concepto.
+- [ ] **Nómina en Finanzas.** Agregar el submódulo. Definir con el cliente si el alcance incluye
+  cálculo de nómina o registro de pagos, y qué información debe pasar al libro de gastos.
+- [x] **Último costo en Almacén.** Se muestra en US$ por unidad base a partir de la última
+  entrada de compra registrada. El precio de venta sigue gestionándose en el catálogo.
+- [x] **Tasa BCV en ventas y reportes.** Se muestra la tasa histórica en Reportes · Ventas,
+  en el Libro de ventas y en su CSV. Los cierres Z con tasas distintas muestran «Varias».
+- [x] **Tasa BCV en las tres fuentes del libro.** Los pagos nuevos guardan la tasa disponible
+  para su fecha y el equivalente en Bs. Si falta la tasa, se permite pagar en Bs con aviso y
+  se bloquea el pago en US$. Los registros anteriores conservan su tratamiento histórico.
+- [x] **Pagos con Cashea.** La factura de contado registra el anticipo por su medio real y la
+  parte financiada con referencia. Finanzas · Cashea registra liquidaciones y comisiones,
+  ingresa el neto a Banco y permite confirmar ajustes externos por devoluciones.
+- [x] **Descuentos al facturar.** Los descuentos manuales por renglón y sobre el subtotal
+  requieren la aprobación de un administrador. Los automáticos se aplican al contado con un
+  solo medio configurado cuando no hay descuentos manuales. Las notas revierten la base neta,
+  el IVA y la parte del descuento que corresponde al renglón devuelto.
+- [x] **Foto opcional y ficha del artículo.** Almacén abre la ficha de consulta con doble
+  clic o Enter. Desde el editor se puede adjuntar, reemplazar o quitar una foto JPG o PNG.
+  La foto se guarda en SQL Server, se carga al abrir la ficha o el editor y se incluye
+  en el respaldo portable.
 
 ### Orden recomendado
 
 1. Elegir el medio fiscal y cerrar todos los **P0** con pruebas del proveedor y validación del contador.
-2. Resolver autorización en servicios, migraciones, restauración, Banco multimoneda y las brechas **P1**
+2. Resolver autorización en servicios, migraciones, restauración y las brechas **P1**
    que efectivamente use el negocio; completar el recorrido manual.
 3. Preparar la entrada en vigencia de la 00093 antes del **19/04/2027**, sin esperar a esa fecha para
    adaptar notas, contingencia, resguardo y leyendas.

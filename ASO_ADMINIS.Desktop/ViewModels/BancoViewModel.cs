@@ -343,7 +343,15 @@ public sealed class CuentasBancariasCrudViewModel : CrudViewModelBase<CuentaBanc
     protected override string ModuloPermiso => "CuentasBancarias";
 
     /// <summary>El disponible de todas las cuentas activas, que es la cifra que importa.</summary>
-    public string ResumenDisponible => $"Disponible {_servicio.DisponibleTotal():N2}";
+    public string ResumenDisponible
+    {
+        get
+        {
+            var saldos = _servicio.DisponiblePorMoneda();
+            var tasa = ImportesPorMoneda.Vigente(DataSourceFactory.CrearTasasCambio().GetAll(), DateTime.Today);
+            return $"Disponible {ImportesPorMoneda.Texto(saldos)}{ImportesPorMoneda.ReferenciaTexto(saldos, tasa)}";
+        }
+    }
 
     public override void Recargar()
     {

@@ -76,6 +76,7 @@
           <controls:ColumnaNumero Header="Cantidad" Binding="{Binding CantidadTexto}" Width="12*" MinWidth="90" />
           <controls:ColumnaNumero Header="Precio Bs" Binding="{Binding PrecioUnitarioTexto}" Width="12*" MinWidth="90" />
           <controls:ColumnaTexto Header="IVA" Binding="{Binding AlicuotaTexto}" Width="7*" MinWidth="56" />
+          <controls:ColumnaNumero Header="Desc. Bs" Binding="{Binding DescuentoTexto}" Width="10*" MinWidth="80" />
           <controls:ColumnaNumero Header="Monto Bs" Binding="{Binding MontoTexto}" Width="12*" MinWidth="96" />
         </DataGrid.Columns>
       </DataGrid>

@@ -78,8 +78,8 @@
             <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
 
           <WrapPanel Grid.Row="0" Grid.Column="0" VerticalAlignment="Center">
@@ -98,24 +98,25 @@
           </WrapPanel>
 
           <TextBlock Grid.Row="0" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
-                     Text="{Binding ResumenDeuda}" FontSize="{StaticResource FsBody}"
+                     Text="{Binding ResumenDeuda}" FontSize="{StaticResource FsBody}" TextWrapping="Wrap"
                      Foreground="{DynamicResource TextSecondaryBrush}" />
 
-          <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal"
-                      Margin="0,12,0,0">
+          <WrapPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,12,0,0">
             <Button Content="Registrar factura" Style="{StaticResource PrimaryButtonStyle}"
                     Command="{Binding AgregarCommand}" />
             <Button Content="Editar" Style="{StaticResource SecondaryButtonStyle}"
                     Command="{Binding EditarCommand}" />
-            <Button Content="Registrar pago" Style="{StaticResource SecondaryButtonStyle}"
+            <Button Content="Registrar abono" Style="{StaticResource SecondaryButtonStyle}"
                     Command="{Binding RegistrarPagoCommand}" />
+            <Button Content="Historial de abonos" Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding HistorialCommand}" />
             <Button Content="Anular" Style="{StaticResource SecondaryButtonStyle}"
                     Foreground="{DynamicResource DangerTextBrush}"
                     Command="{Binding AnularCommand}" />
             <Button Content="Eliminar" Style="{StaticResource SecondaryButtonStyle}"
                     Foreground="{DynamicResource DangerTextBrush}"
                     Command="{Binding EliminarCommand}" />
-          </StackPanel>
+          </WrapPanel>
         </Grid>
       </Border>
 
@@ -146,6 +147,9 @@
                   </Style>
                 </controls:ColumnaNumero.ElementStyle>
               </controls:ColumnaNumero>
+              <controls:ColumnaTexto Header="Moneda" Binding="{Binding MonedaDeudaTexto}" Width="100" />
+              <controls:ColumnaNumero Header="Pagado" Binding="{Binding PagadoTexto}" Width="85" />
+              <controls:ColumnaNumero Header="Saldo" Binding="{Binding SaldoTexto}" Width="85" />
               <DataGridTemplateColumn Header="Estado" Width="96">
                 <DataGridTemplateColumn.CellTemplate>
                   <DataTemplate>

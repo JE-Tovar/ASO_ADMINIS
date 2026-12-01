@@ -9,6 +9,7 @@ namespace ASO_ADMINIS.Desktop.Services;
 /// </summary>
 public interface IArticuloDataSource : ICrudDataSource<Articulo, int>
 {
+    byte[]? LeerFoto(int articuloId) => null;
     /// <summary>Lo que se puede elegir hoy en una entrada o una salida: los artículos dados de
     /// baja siguen en el historial pero no se ofrecen en los formularios.</summary>
     IEnumerable<Articulo> GetActivos();

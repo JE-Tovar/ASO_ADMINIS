@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using ASO_ADMINIS.Desktop.BD;
 using ASO_ADMINIS.Desktop.Configuration;
 using ASO_ADMINIS.Desktop.Models;
 using ASO_ADMINIS.Desktop.Navigation;
@@ -29,6 +30,7 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
     private readonly IClienteDataSource _clientes;
     private readonly ClientesService _servicioClientes;
     private readonly RetencionesService _retenciones;
+    private readonly OperacionesVentaService _operaciones;
 
     private string _filtro = "Todos";
 
@@ -46,8 +48,9 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
     {
         _dialogos = dialogos;
         _sesionActual = sesion;
+        _operaciones = DataSourceFactory.CrearOperacionesVenta(sesion);
         _clientes = DataSourceFactory.CrearClientes();
-        var cuentasPorCobrar = DataSourceFactory.CrearServicioCuentasPorCobrar();
+        var cuentasPorCobrar = DataSourceFactory.CrearServicioCuentasPorCobrar(sesion);
         _retenciones = new RetencionesService(DataSourceFactory.CrearRetencionesIva(), sesion, cuentasPorCobrar);
 
         var articulos = DataSourceFactory.CrearArticulos();
@@ -64,7 +67,9 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
                                       turno: turnos.TurnoParaFacturar,
                                       clientes: _servicioClientes,
                                       rangos: DataSourceFactory.CrearRangosContingencia(),
-                                      cuentasPorCobrar: cuentasPorCobrar);
+                                      cuentasPorCobrar: cuentasPorCobrar,
+                                      auth: DataSourceFactory.CrearAuth(), usuarios: DataSourceFactory.CrearUsuarios(),
+                                      reglas: new SqlReglaDescuentoPagoDataSource());
 
         _tasaCambio = new TasaCambioService(
             DataSourceFactory.CrearTasasCambio(), DataSourceFactory.CrearProveedorTasaCambio());
@@ -86,6 +91,9 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
 
         TransmitirCommand = new RelayCommand(Transmitir,
             () => _sesionActual.Puede(Permisos.Ventas.Contingencia) && Items.Any(v => v.Estado == EstadoVenta.PendienteTransmitir));
+        ConfigurarDescuentosCommand = new RelayCommand(ConfigurarDescuentos, () => _servicio.PuedeConfigurarDescuentos);
+        ReembolsosCommand = new RelayCommand(AbrirReembolsos,
+            () => SelectedItem is { Tipo: TipoDocumentoVenta.NotaCredito, Vigente: true } && _operaciones.PuedeReembolsar);
     }
 
     public ICommand CambiarFiltroCommand { get; }
@@ -93,6 +101,25 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
     public ICommand NotaDebitoCommand { get; }
     public ICommand TransmitirCommand { get; }
     public ICommand RetencionCommand { get; }
+    public ICommand ConfigurarDescuentosCommand { get; }
+    public ICommand ReembolsosCommand { get; }
+
+    private void AbrirReembolsos()
+    {
+        if (SelectedItem is not { } nota)
+            return;
+        try { _dialogos.MostrarEditor(new ReembolsosDetalleViewModel(nota, _operaciones, _dialogos)); }
+        catch (InvalidOperationException ex) { _dialogos.Informar("Reembolsos", ex.Message); }
+    }
+
+    private void ConfigurarDescuentos()
+    {
+        var editor = new ReglaDescuentoEditorViewModel(_servicio.ReglasDescuento());
+        if (!_dialogos.MostrarEditor(editor))
+            return;
+        try { _servicio.GuardarReglaDescuento(editor.Metodo.Valor, editor.PorcentajeValor); }
+        catch (InvalidOperationException ex) { _dialogos.Informar("No se pudo guardar el descuento", ex.Message); }
+    }
 
     public string EmisorTexto => _servicio.Emisor.EsFiscal
         ? $"Emisor: {_servicio.Emisor.Nombre}"
@@ -221,7 +248,8 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
             return;
         }
 
-        var editor = new NotaFiscalEditorViewModel(factura, tipo, disponible);
+        var editor = new NotaFiscalEditorViewModel(factura, tipo, disponible,
+            tipo == TipoDocumentoVenta.NotaCredito ? _servicio.DevolucionesPorRenglon(factura) : null);
         if (!_dialogos.MostrarEditor(editor))
             return;
 
