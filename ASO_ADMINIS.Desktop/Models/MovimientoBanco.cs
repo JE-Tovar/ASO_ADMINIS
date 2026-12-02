@@ -42,7 +42,8 @@ public enum OrigenMovimiento
     CobroCliente,
     ReembolsoVenta,
     LiquidacionCashea,
-    AbonoProveedor
+    AbonoProveedor,
+    IngresoTesoreria
 }
 
 /// <summary>
@@ -62,7 +63,10 @@ public enum CategoriaMovimiento
     Otro,
     CobroCliente,
     ReembolsoVenta,
-    LiquidacionCashea
+    LiquidacionCashea,
+    DepositoEfectivo,
+    PagoFactura,
+    LiquidacionPunto
 }
 
 /// <summary>
@@ -196,6 +200,9 @@ public class MovimientoBanco : IEntidad<int>, IDeOrganizacion, IConVersion
         CategoriaMovimiento.AporteCapital => "Aporte de capital",
         CategoriaMovimiento.Retiro => "Retiro",
         CategoriaMovimiento.CobroCliente => "Cobro a cliente",
+        CategoriaMovimiento.DepositoEfectivo => "Depósito de efectivo",
+        CategoriaMovimiento.PagoFactura => "Pago de factura",
+        CategoriaMovimiento.LiquidacionPunto => "Liquidación de punto de venta",
         CategoriaMovimiento.Otro => "Otro",
         _ => Categoria.ToString()
     };
@@ -211,6 +218,7 @@ public class MovimientoBanco : IEntidad<int>, IDeOrganizacion, IConVersion
         OrigenMovimiento.ReembolsoVenta => "Reembolso de venta",
         OrigenMovimiento.LiquidacionCashea => "Liquidación Cashea",
         OrigenMovimiento.AbonoProveedor => "Abono a proveedor",
+        OrigenMovimiento.IngresoTesoreria => "Ingreso de tesorería",
         _ => Origen.ToString()
     };
 
@@ -219,6 +227,7 @@ public class MovimientoBanco : IEntidad<int>, IDeOrganizacion, IConVersion
     {
         (OrigenMovimiento.FacturaProveedor, { } id) => $"Factura Nº {id}",
         (OrigenMovimiento.CobroCliente, { } id) => $"Recibo de cobro Nº {id}",
+        (OrigenMovimiento.IngresoTesoreria, { } id) => $"Ingreso Nº {id}",
         (OrigenMovimiento.Transferencia, _) => "Entre cuentas",
         _ => "—"
     };

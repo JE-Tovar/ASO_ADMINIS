@@ -62,6 +62,7 @@ public sealed class BancoService
     public bool PuedeDesconciliar(MovimientoBanco m) => m.Estado == EstadoMovimientoBanco.Conciliado;
 
     public bool PuedeAnular(MovimientoBanco m) => m.Estado != EstadoMovimientoBanco.Anulado &&
+        (m.Origen != OrigenMovimiento.IngresoTesoreria || m.Estado == EstadoMovimientoBanco.Registrado) &&
         m.Origen is not (OrigenMovimiento.ReembolsoVenta or OrigenMovimiento.LiquidacionCashea or OrigenMovimiento.AbonoProveedor);
 
     // --- Catálogo de cuentas ---
@@ -182,11 +183,34 @@ public sealed class BancoService
             CategoriaMovimiento.LiquidacionCashea, OrigenMovimiento.LiquidacionCashea, m.Id,
             new AsientoBanco(m.CuentaId!.Value, m.Fecha, m.Referencia), m.UsuarioId);
 
+    internal MovimientoBanco RegistrarIngresoTesoreria(IngresoTesoreria ingreso, AsientoBanco datos,
+        decimal neto, int usuarioId, MovimientoBanco? previo)
+    {
+        var categoria = ingreso.Tipo switch
+        {
+            TipoIngresoTesoreria.Deposito => CategoriaMovimiento.DepositoEfectivo,
+            TipoIngresoTesoreria.LiquidacionPunto => CategoriaMovimiento.LiquidacionPunto,
+            _ => CategoriaMovimiento.PagoFactura
+        };
+        if (previo is null)
+            return Asentar(TipoMovimientoBanco.Entrada, neto, TesoreriaService.TextoDe(ingreso.Tipo),
+                categoria, OrigenMovimiento.IngresoTesoreria, ingreso.Id, datos, usuarioId);
+
+        var vinculado = previo.Clonar();
+        vinculado.Origen = OrigenMovimiento.IngresoTesoreria;
+        vinculado.OrigenId = ingreso.Id;
+        vinculado.Categoria = categoria;
+        _movimientos.Update(vinculado);
+        return vinculado;
+    }
+
     /// <summary>Entrada bancaria de un recibo de cobranza. El recibo ya tiene Id al llamarlo.</summary>
     public MovimientoBanco RegistrarCobroCliente(CobroCliente cobro, CuentaPorCobrar cuenta, int usuarioId)
     {
         if (cobro.Id == 0 || cobro.CuentaBancariaId is not { } cuentaId)
             throw new InvalidOperationException("El cobro bancario necesita su recibo y una cuenta de destino.");
+        if (cobro.Referencia.Length > 0 && EntradasConReferencia(cuentaId, cobro.Fecha, cobro.Referencia).Count != 0)
+            throw new InvalidOperationException("Ya hay una entrada con esa referencia en la cuenta y fecha del cobro.");
 
         return Asentar(TipoMovimientoBanco.Entrada,
                        cobro.EsDivisa ? cobro.MontoDivisa : cobro.MontoBs,
@@ -197,6 +221,11 @@ public sealed class BancoService
                        new AsientoBanco(cuentaId, cobro.Fecha, cobro.Referencia),
                        usuarioId);
     }
+
+    internal IReadOnlyList<MovimientoBanco> EntradasConReferencia(int cuentaId, DateTime fecha, string referencia) =>
+        [.. _movimientos.GetByCuenta(cuentaId).Where(m => m.Estado != EstadoMovimientoBanco.Anulado &&
+            m.Tipo == TipoMovimientoBanco.Entrada && m.Fecha.Date == fecha.Date &&
+            m.Referencia.Trim().Equals(referencia, StringComparison.OrdinalIgnoreCase))];
 
     /// <summary>Anula el asiento del recibo, salvo que ya haya sido conciliado con el banco.</summary>
     public void AnularCobroCliente(CobroCliente cobro, string motivo)
@@ -289,7 +318,10 @@ public sealed class BancoService
                                                                        DateTime fecha,
                                                                        string concepto,
                                                                        string referencia,
-                                                                       int usuarioId)
+                                                                       int usuarioId,
+                                                                       decimal? montoAcreditado = null,
+                                                                       decimal comision = 0,
+                                                                       int? cuentaComisionId = null)
     {
         if (!_sesion.Puede(Permisos.Banco.Transferir))
             throw new InvalidOperationException("No tienes permiso para transferir entre cuentas.");
@@ -297,17 +329,21 @@ public sealed class BancoService
         if (cuentaOrigenId == cuentaDestinoId)
             throw new InvalidOperationException("La cuenta de origen y la de destino deben ser distintas.");
 
-        if (monto <= 0)
-            throw new InvalidOperationException("El monto de la transferencia debe ser mayor que cero.");
+        var abono = montoAcreditado ?? monto;
+        if (monto <= 0 || abono <= 0 || !TesoreriaService.EsMonto(monto) || !TesoreriaService.EsMonto(abono) || !TesoreriaService.EsMonto(comision))
+            throw new InvalidOperationException("Indique importes válidos con hasta dos decimales.");
 
         var origen = ExigirCuentaActiva(cuentaOrigenId);
         var destino = ExigirCuentaActiva(cuentaDestinoId);
 
-        // Sin conversión de moneda: mover Bs a una cuenta en USD daría un saldo que no significa
-        // nada. PROVISIONAL hasta que se defina la tasa con el socio.
-        if (ImportesPorMoneda.Normalizar(origen.Moneda) != ImportesPorMoneda.Normalizar(destino.Moneda))
-            throw new InvalidOperationException(
-                $"No se puede transferir entre cuentas de distinta moneda ({origen.Moneda} y {destino.Moneda}).");
+        var mismaMoneda = ImportesPorMoneda.Normalizar(origen.Moneda) == ImportesPorMoneda.Normalizar(destino.Moneda);
+        referencia = referencia.Trim();
+        if (mismaMoneda ? abono != monto : montoAcreditado is null || !PermiteCambio(origen, destino) || referencia.Length == 0)
+            throw new InvalidOperationException("Para cambiar entre Bs y USD indique ambos importes reales y la referencia del comprobante.");
+        if (fecha.Date < origen.FechaApertura.Date || fecha.Date < destino.FechaApertura.Date || referencia.Length > 60)
+            throw new InvalidOperationException("Revise la fecha de apertura de las cuentas y la referencia de la transferencia.");
+        var cuentaComision = comision == 0 ? null : cuentaComisionId == origen.Id ? origen : cuentaComisionId == destino.Id ? destino
+            : throw new InvalidOperationException("Seleccione la cuenta en la que se debitó la comisión.");
 
         var texto = string.IsNullOrWhiteSpace(concepto)
             ? $"Transferencia {origen.Nombre} → {destino.Nombre}"
@@ -315,8 +351,18 @@ public sealed class BancoService
 
         // Los dos movimientos y su enlace, todo o nada: media transferencia saca dinero de una
         // cuenta sin meterlo en la otra.
-        return UnidadDeTrabajo.Ejecutar(null, () =>
+        if (!mismaMoneda)
+            texto += $" · Tasa efectiva Bs {TasaTransferencia(origen, monto, abono):N6}/USD";
+        if (texto.Length > 300)
+            throw new InvalidOperationException("El concepto de la transferencia es demasiado largo.");
+
+        return UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () =>
         {
+        if (!mismaMoneda && _movimientos.GetByCuenta(origen.Id).Any(m => m.Origen == OrigenMovimiento.Transferencia &&
+            m.Tipo == TipoMovimientoBanco.Salida && m.Categoria == CategoriaMovimiento.Transferencia &&
+            m.Estado != EstadoMovimientoBanco.Anulado && m.Fecha.Date == fecha.Date &&
+            string.Equals(m.Referencia, referencia, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Ya existe una transferencia con esa referencia en la cuenta y fecha de origen.");
         var salida = _movimientos.Add(new MovimientoBanco
         {
             CuentaId = origen.Id,
@@ -339,12 +385,13 @@ public sealed class BancoService
             CuentaNombre = destino.Nombre,
             Fecha = fecha.Date,
             Tipo = TipoMovimientoBanco.Entrada,
-            Monto = monto,
+            Monto = abono,
             Concepto = texto,
             Referencia = referencia.Trim(),
             Categoria = CategoriaMovimiento.Transferencia,
             Origen = OrigenMovimiento.Transferencia,
             ContraparteId = salida.Id,
+            OrigenId = salida.Id,
             Estado = EstadoMovimientoBanco.Registrado,
             CreadoPorId = usuarioId,
             FechaCreacion = DateTime.Now
@@ -353,11 +400,28 @@ public sealed class BancoService
         // El enlace se completa en los dos sentidos recién ahora: al crear la salida todavía no
         // existía el Id de la entrada.
         salida.ContraparteId = entrada.Id;
+        salida.OrigenId = salida.Id;
         _movimientos.Update(salida);
+        if (cuentaComision is not null)
+            _movimientos.Add(new MovimientoBanco
+            {
+                CuentaId = cuentaComision.Id, CuentaNombre = cuentaComision.Nombre, Fecha = fecha.Date,
+                Tipo = TipoMovimientoBanco.Salida, Monto = comision, Concepto = "Comisión de transferencia",
+                Referencia = referencia, Categoria = CategoriaMovimiento.ComisionBancaria,
+                Origen = OrigenMovimiento.Transferencia, OrigenId = salida.Id, Estado = EstadoMovimientoBanco.Registrado,
+                CreadoPorId = usuarioId, FechaCreacion = DateTime.Now
+            });
 
         return (salida, entrada);
         });
     }
+
+    public static bool PermiteCambio(CuentaBancaria origen, CuentaBancaria destino) =>
+        TesoreriaService.CoincideMoneda(MonedaGasto.Bs, origen.Moneda) && TesoreriaService.CoincideMoneda(MonedaGasto.Usd, destino.Moneda) ||
+        TesoreriaService.CoincideMoneda(MonedaGasto.Usd, origen.Moneda) && TesoreriaService.CoincideMoneda(MonedaGasto.Bs, destino.Moneda);
+
+    public static decimal TasaTransferencia(CuentaBancaria origen, decimal debitado, decimal acreditado) =>
+        TesoreriaService.CoincideMoneda(MonedaGasto.Bs, origen.Moneda) ? debitado / acreditado : acreditado / debitado;
 
     // --- Transiciones ---
 
@@ -409,6 +473,8 @@ public sealed class BancoService
     {
         if (movimiento.Origen is OrigenMovimiento.ReembolsoVenta or OrigenMovimiento.LiquidacionCashea or OrigenMovimiento.AbonoProveedor)
             throw new InvalidOperationException("Este asiento se gestiona desde la operación que lo originó.");
+        if (movimiento.Origen == OrigenMovimiento.IngresoTesoreria && movimiento.Estado == EstadoMovimientoBanco.Conciliado)
+            throw new InvalidOperationException("Desconcilie el ingreso antes de anularlo y devolver los fondos a pendientes.");
         if (!PuedeAnular(movimiento))
             throw new InvalidOperationException("Este movimiento ya está anulado.");
 
@@ -419,8 +485,22 @@ public sealed class BancoService
             throw new InvalidOperationException("Indique el motivo de la anulación.");
 
         // El movimiento y su contraparte (transferencia), juntos.
-        return UnidadDeTrabajo.Ejecutar(null, () =>
+        return UnidadDeTrabajo.Ejecutar(movimiento.Origen is OrigenMovimiento.IngresoTesoreria or OrigenMovimiento.Transferencia ? UnidadDeTrabajo.Documentos : null, () =>
         {
+            if (movimiento.Origen == OrigenMovimiento.Transferencia)
+            {
+                var grupo = movimiento.OrigenId is { } id
+                    ? _movimientos.GetByOrigen(OrigenMovimiento.Transferencia, id).ToList()
+                    : new[] { _movimientos.GetById(movimiento.Id), movimiento.ContraparteId is { } par ? _movimientos.GetById(par) : null }
+                        .OfType<MovimientoBanco>().ToList();
+                if (grupo.Any(m => m.Estado == EstadoMovimientoBanco.Conciliado))
+                    throw new InvalidOperationException("Desconcilie todos los asientos asociados antes de anular la transferencia.");
+                var actual = grupo.SingleOrDefault(m => m.Id == movimiento.Id && m.Estado != EstadoMovimientoBanco.Anulado)
+                    ?? throw new InvalidOperationException("Este movimiento ya no está vigente.");
+                foreach (var asiento in grupo.Where(m => m.Id != actual.Id && m.Estado != EstadoMovimientoBanco.Anulado))
+                    AnularUno(asiento, motivo);
+                return AnularUno(actual, motivo);
+            }
             var copia = AnularUno(movimiento, motivo);
 
             if (movimiento.ContraparteId is { } contraparteId
@@ -480,7 +560,7 @@ public sealed class BancoService
             new ImporteMoneda(ImportesPorMoneda.Normalizar(c.Moneda), c.SaldoInicial + efectos.GetValueOrDefault(c.Id))));
     }
 
-    private CuentaBancaria ExigirCuentaActiva(int cuentaId)
+    internal CuentaBancaria ExigirCuentaActiva(int cuentaId)
     {
         if (_cuentas.GetById(cuentaId) is not { } cuenta)
             throw new InvalidOperationException("Seleccione la cuenta del movimiento.");

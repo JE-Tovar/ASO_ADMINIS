@@ -13,7 +13,7 @@ using ASO_ADMINIS.Desktop.Views;
 namespace ASO_ADMINIS.Tests;
 
 [Collection("SQL")]
-public sealed class PantallasPasoCincoTests
+public sealed partial class PantallasPasoCincoTests
 {
     [Fact]
     public void Wpf_carga_y_renderiza_los_editores_y_la_ficha_de_articulo()
@@ -25,7 +25,8 @@ public sealed class PantallasPasoCincoTests
             try
             {
                 app.InitializeComponent();
-                var montaje = Escenario.Montar(new VentasEnMemoria());
+                var ventas = new VentasEnMemoria();
+                var montaje = Escenario.Montar(ventas);
                 var editor = new VentaEditorViewModel(Escenario.Borrador(), montaje.Articulos.GetAll().ToList(),
                     montaje.Clientes, montaje.Ventas, 40m);
                 editor.CondicionSeleccionada = editor.Condiciones.Single(c => c.Valor == CondicionVenta.Credito);
@@ -50,6 +51,26 @@ public sealed class PantallasPasoCincoTests
                 foreach (var tipo in Enum.GetValues<OperacionVenta>())
                     RenderizarEditor(app, new OperacionVentaEditorViewModel(tipo, "F0001", 100m, [cuenta]));
                 RenderizarEditor(app, new ReglaDescuentoEditorViewModel([]));
+                RenderizarEditor(app, new TransferenciaEditorViewModel([cuenta, cuentaUsd], cuenta, _ => 40m)
+                {
+                    CuentaDestino = cuentaUsd, Monto = "400", Acreditado = "10", Referencia = "FX-PANTALLA"
+                });
+                RenderizarEditor(app, new CargoClienteEditorViewModel([]));
+                RenderizarEditor(app, new RetencionIslrEditorViewModel(deuda, [deuda]));
+                RenderizarEditor(app, new ClienteEditorViewModel(new Cliente(), montaje.ClientesFuente, true));
+
+                var tesoreria = new TesoreriaService(montaje.TurnosFuente, ventas, montaje.CobrosFuente,
+                    new FuenteEnMemoria<EntregaEfectivo>(), new FuenteEnMemoria<IngresoTesoreria>(),
+                    montaje.MovimientosBancoFuente, montaje.Banco, montaje.Sesion);
+                var pendientes = new TesoreriaViewModel(tesoreria, new ServicioDialogo());
+                pendientes.Recargar();
+                Renderizar(new TesoreriaView { DataContext = pendientes }, 1440, 900);
+                RenderizarEditor(app, new EntregaEfectivoEditorViewModel(new EntregaPendiente(
+                    1, DateTime.Today, "CAJA-01", "Cajero", MonedaGasto.Bs, 100m, 0m)));
+                var fondo = new FondoPendiente(OrigenFondos.EntregaTurno, 1, TipoIngresoTesoreria.Deposito,
+                    DateTime.Today, "Turno Nº 1", "CAJA-01", MonedaGasto.Bs, null, string.Empty, 100m);
+                RenderizarEditor(app, new IngresoTesoreriaEditorViewModel(fondo, [fondo], [cuenta]));
+                RenderizarEditor(app, new DetalleIngresoTesoreriaViewModel("Turno Nº 1 · 100,00 Bs"));
 
                 var articulo = new Articulo { Codigo = "A-01", Descripcion = "Artículo de prueba" };
                 var pixeles = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 1, 2, 3, 255 }, 4);
@@ -61,7 +82,10 @@ public sealed class PantallasPasoCincoTests
                 Assert.NotNull(ficha.Imagen);
                 RenderizarEditor(app, ficha);
                 if (Environment.GetEnvironmentVariable("ASO_PRUEBAS_SQL") == "1")
+                {
                     RenderizarFinanzasEnLocalDb();
+                    ValidarCajaBancoEnLocalDb(app);
+                }
             }
             catch (Exception ex)
             {
@@ -105,6 +129,8 @@ public sealed class PantallasPasoCincoTests
             Assert.Contains("US$", banco.Cuentas.ResumenDisponible);
             Assert.Contains("US$", pagar.Facturas.ResumenDeuda);
             Assert.Contains("1–30", cobrar.AntiguedadTexto);
+            Renderizar(new BancoView { DataContext = banco }, 1440, 900);
+            banco.VistaActual = BancoViewModel.VistaTesoreria;
             Renderizar(new BancoView { DataContext = banco }, 1440, 900);
             Renderizar(new CuentasPorPagarView { DataContext = pagar }, 1440, 900);
             Renderizar(new CuentasPorCobrarView { DataContext = cobrar }, 1440, 900);

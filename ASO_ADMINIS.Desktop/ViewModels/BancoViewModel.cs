@@ -25,6 +25,7 @@ public sealed class MovimientosBancoCrudViewModel : CrudViewModelBase<Movimiento
     private readonly BancoService _servicio;
     private readonly IServicioDialogo _dialogos;
     private readonly ISesionActual _sesionActual;
+    private readonly TesoreriaService _tesoreria;
 
     private string _filtroEstado = FiltroTodos;
 
@@ -32,13 +33,15 @@ public sealed class MovimientosBancoCrudViewModel : CrudViewModelBase<Movimiento
                                          ICuentaBancariaDataSource cuentas,
                                          BancoService servicio,
                                          IServicioDialogo dialogos,
-                                         ISesionActual sesion)
+                                         ISesionActual sesion,
+                                         TesoreriaService tesoreria)
         : base(movimientos, dialogos, sesion)
     {
         _cuentas = cuentas;
         _servicio = servicio;
         _dialogos = dialogos;
         _sesionActual = sesion;
+        _tesoreria = tesoreria;
 
         Cuentas = new ObservableCollection<CuentaBancaria>(cuentas.GetAll());
         _cuentaSeleccionada = Cuentas.FirstOrDefault(c => c.Activa) ?? Cuentas.FirstOrDefault();
@@ -181,6 +184,9 @@ public sealed class MovimientosBancoCrudViewModel : CrudViewModelBase<Movimiento
 
     protected override bool PuedeEliminar(MovimientoBanco item) => _servicio.PuedeEliminar(item);
 
+    protected override CrudEditorViewModelBase? CrearDetalle(MovimientoBanco item) =>
+        item.Origen == OrigenMovimiento.IngresoTesoreria ? new DetalleIngresoTesoreriaViewModel(_tesoreria.Detalle(item)) : null;
+
     protected override MovimientoBanco CrearNuevo() => new()
     {
         Fecha = DateTime.Today,
@@ -218,9 +224,8 @@ public sealed class MovimientosBancoCrudViewModel : CrudViewModelBase<Movimiento
         if (SelectedItem is not { } movimiento)
             return;
 
-        var aviso = movimiento.ContraparteId is null
-            ? string.Empty
-            : " Es media transferencia: se anulará también el movimiento de la otra cuenta.";
+        var aviso = movimiento.Origen == OrigenMovimiento.Transferencia
+            ? " Se anularán todos los asientos de la transferencia, incluida su comisión separada." : string.Empty;
 
         var editor = new MotivoEditorViewModel(
             $"Anular movimiento Nº {movimiento.Id}",
@@ -236,7 +241,9 @@ public sealed class MovimientosBancoCrudViewModel : CrudViewModelBase<Movimiento
 
     private void Transferir()
     {
-        var editor = new TransferenciaEditorViewModel(_servicio.CuentasActivas(), CuentaSeleccionada);
+        var editor = new TransferenciaEditorViewModel(_servicio.CuentasActivas(), CuentaSeleccionada, fecha =>
+            DataSourceFactory.CrearTasasCambio().GetAll().Where(t => t.Fecha.Date == fecha.Date)
+                .Select(t => (decimal?)t.Valor).FirstOrDefault());
 
         if (!_dialogos.MostrarEditor(editor))
             return;
@@ -248,7 +255,8 @@ public sealed class MovimientosBancoCrudViewModel : CrudViewModelBase<Movimiento
             editor.Fecha,
             editor.Concepto,
             editor.Referencia,
-            _sesionActual.UsuarioActual?.Id ?? 0).Salida);
+            _sesionActual.UsuarioActual?.Id ?? 0, editor.EsCambio ? editor.AcreditadoValor : null,
+            editor.ComisionValor, editor.CuentaComision?.Id).Salida);
     }
 
     /// <summary>
@@ -424,13 +432,14 @@ public sealed class BancoViewModel : PantallaViewModelBase
 {
     public const string VistaMovimientos = "Movimientos";
     public const string VistaCuentas = "Cuentas";
+    public const string VistaTesoreria = "Tesoreria";
 
     public BancoViewModel(Modulo modulo, Submodulo submodulo)
         : this(modulo, submodulo, new ServicioDialogo(), SesionActual.Instancia)
     {
     }
 
-    private BancoViewModel(Modulo modulo,
+    internal BancoViewModel(Modulo modulo,
                            Submodulo submodulo,
                            IServicioDialogo dialogos,
                            ISesionActual sesion)
@@ -438,17 +447,20 @@ public sealed class BancoViewModel : PantallaViewModelBase
     {
         var cuentas = DataSourceFactory.CrearCuentasBancarias();
         var servicio = new BancoService(DataSourceFactory.CrearMovimientosBanco(), cuentas, sesion);
+        var tesoreria = DataSourceFactory.CrearTesoreria(sesion);
 
         Movimientos = new MovimientosBancoCrudViewModel(
-            DataSourceFactory.CrearMovimientosBanco(), cuentas, servicio, dialogos, sesion);
+            DataSourceFactory.CrearMovimientosBanco(), cuentas, servicio, dialogos, sesion, tesoreria);
 
         Cuentas = new CuentasBancariasCrudViewModel(cuentas, servicio, dialogos, sesion);
+        Tesoreria = new TesoreriaViewModel(tesoreria, dialogos);
 
         CambiarVistaCommand = new RelayCommand<string>(vista => VistaActual = vista);
     }
 
     public MovimientosBancoCrudViewModel Movimientos { get; }
     public CuentasBancariasCrudViewModel Cuentas { get; }
+    public TesoreriaViewModel Tesoreria { get; }
 
     /// <summary>
     /// Los dos listados, aunque solo se vea uno: dar de alta una cuenta tiene que dejarla
@@ -458,6 +470,8 @@ public sealed class BancoViewModel : PantallaViewModelBase
     {
         Movimientos.Recargar();
         Cuentas.Recargar();
+        if (MostrarTesoreria)
+            Tesoreria.Recargar();
     }
 
     private string _vistaActual = VistaMovimientos;
@@ -467,12 +481,17 @@ public sealed class BancoViewModel : PantallaViewModelBase
         set
         {
             if (SetProperty(ref _vistaActual, value))
+            {
+                if (MostrarTesoreria)
+                    Tesoreria.Recargar();
                 OnTodasLasPropiedadesCambiaron();
+            }
         }
     }
 
     public bool MostrarMovimientos => VistaActual == VistaMovimientos;
     public bool MostrarCuentas => VistaActual == VistaCuentas;
+    public bool MostrarTesoreria => VistaActual == VistaTesoreria;
 
     /// <summary>
     /// Las dos pestañas, enlazadas en DOS VÍAS al <c>IsChecked</c> de su botón, como en
@@ -489,6 +508,12 @@ public sealed class BancoViewModel : PantallaViewModelBase
     {
         get => MostrarCuentas;
         set { if (value) VistaActual = VistaCuentas; }
+    }
+
+    public bool EsTesoreria
+    {
+        get => MostrarTesoreria;
+        set { if (value) VistaActual = VistaTesoreria; }
     }
 
     public ICommand CambiarVistaCommand { get; }

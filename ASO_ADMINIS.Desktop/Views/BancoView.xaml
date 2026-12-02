@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:controls="clr-namespace:ASO_ADMINIS.Desktop.Controls"
+             xmlns:views="clr-namespace:ASO_ADMINIS.Desktop.Views"
              mc:Ignorable="d"
              d:DesignHeight="640" d:DesignWidth="1100">
 
@@ -27,9 +28,16 @@
       <RadioButton Content="Cuentas" GroupName="VistaBanco"
                    Style="{StaticResource SegmentedTabStyle}"
                    IsChecked="{Binding EsCuentas, Mode=TwoWay}" />
+      <RadioButton Content="Pendientes de ingreso" GroupName="VistaBanco"
+                   Style="{StaticResource SegmentedTabStyle}"
+                   IsChecked="{Binding EsTesoreria, Mode=TwoWay}" />
     </StackPanel>
 
     <Border Grid.Row="1" Style="{StaticResource TabStripStyle}" VerticalAlignment="Bottom" />
+
+    <Grid Grid.Row="2" Margin="0,16,0,0" Visibility="{Binding MostrarTesoreria, Converter={StaticResource BoolToVis}}">
+      <views:TesoreriaView DataContext="{Binding Tesoreria}" />
+    </Grid>
 
     <!-- ===================== Movimientos: el extracto ===================== -->
     <Grid Grid.Row="2" Margin="0,16,0,0"

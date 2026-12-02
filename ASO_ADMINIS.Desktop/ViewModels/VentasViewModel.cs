@@ -39,11 +39,12 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
     {
     }
 
-    private VentasViewModel(Modulo modulo,
+    internal VentasViewModel(Modulo modulo,
                             Submodulo submodulo,
                             IVentaDataSource ventas,
                             IServicioDialogo dialogos,
-                            ISesionActual sesion)
+                            ISesionActual sesion,
+                            IEmisorFiscal? emisor = null)
         : base(modulo, submodulo, ventas, dialogos, sesion)
     {
         _dialogos = dialogos;
@@ -63,13 +64,14 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
                                        DataSourceFactory.CrearCobrosCliente());
         _servicio = new VentasService(ventas, articulos, DataSourceFactory.CrearSalidasInventario(),
                                       DataSourceFactory.CrearEntradasInventario(), _inventario, sesion,
-                                      DataSourceFactory.CrearEmisorFiscal(),
+                                      emisor ?? DataSourceFactory.CrearEmisorFiscal(),
                                       turno: turnos.TurnoParaFacturar,
                                       clientes: _servicioClientes,
                                       rangos: DataSourceFactory.CrearRangosContingencia(),
                                       cuentasPorCobrar: cuentasPorCobrar,
                                       auth: DataSourceFactory.CrearAuth(), usuarios: DataSourceFactory.CrearUsuarios(),
-                                      reglas: new SqlReglaDescuentoPagoDataSource());
+                                      reglas: new SqlReglaDescuentoPagoDataSource(),
+                                      cuentasBancarias: DataSourceFactory.CrearCuentasBancarias());
 
         _tasaCambio = new TasaCambioService(
             DataSourceFactory.CrearTasasCambio(), DataSourceFactory.CrearProveedorTasaCambio());

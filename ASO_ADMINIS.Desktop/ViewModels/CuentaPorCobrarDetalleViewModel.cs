@@ -21,6 +21,21 @@ public sealed class CuentaPorCobrarDetalleViewModel : DetalleViewModelBase<Cuent
         Recibos = servicio.Cobros(cuenta.Id);
         Cuotas = PlanCuotasCredito.Cuotas(cuenta, Movimientos);
         Aplicaciones = servicio.Aplicaciones(cuenta.Id);
+        Cargos = servicio.Cargos(cuenta.Id);
+        RetencionesIslr = servicio.RetencionesIslr(cuenta.Id);
+        RegistrarCargoCommand = new RelayCommand(RegistrarCargo, () => servicio.PuedeGestionarCargos);
+        RevertirCargoCommand = new RelayCommand<CargoCliente>(cargo =>
+        {
+            if (cargo is not null)
+                RevertirAjuste(cargo.TipoTexto, motivo => _servicio.RevertirCargo(cargo.Id, motivo));
+        }, cargo => servicio.PuedeGestionarCargos && cargo is { FechaReversion: null });
+        RegistrarIslrCommand = new RelayCommand(RegistrarIslr,
+            () => servicio.PuedeGestionarIslr && Documento.SaldoBs > 0m);
+        RevertirIslrCommand = new RelayCommand<RetencionIslrRecibida>(retencion =>
+        {
+            if (retencion is not null)
+                RevertirAjuste($"comprobante {retencion.Numero} en todas sus facturas", motivo => _servicio.RevertirRetencionIslr(retencion.Id, motivo));
+        }, retencion => servicio.PuedeGestionarIslr && retencion is { FechaReversion: null });
         AnularCobroCommand = new RelayCommand(AnularCobro,
             () => ReciboSeleccionado is { Vigente: true } && sesion.Puede(Permisos.CuentasPorCobrar.AnularCobro));
         ImprimirReciboCommand = new RelayCommand(ImprimirRecibo, () => ReciboSeleccionado is not null);
@@ -35,6 +50,12 @@ public sealed class CuentaPorCobrarDetalleViewModel : DetalleViewModelBase<Cuent
     public IReadOnlyList<CobroCliente> Recibos { get; }
     public IReadOnlyList<CuotaCredito> Cuotas { get; }
     public IReadOnlyList<AplicacionSaldoCliente> Aplicaciones { get; }
+    public IReadOnlyList<CargoCliente> Cargos { get; }
+    public IReadOnlyList<RetencionIslrRecibida> RetencionesIslr { get; }
+    public ICommand RegistrarCargoCommand { get; }
+    public ICommand RevertirCargoCommand { get; }
+    public ICommand RegistrarIslrCommand { get; }
+    public ICommand RevertirIslrCommand { get; }
     public bool TieneAplicaciones => Aplicaciones.Count > 0;
     public ICommand AplicarSaldoCommand { get; }
     public ICommand RevertirSaldoCommand { get; }
@@ -110,6 +131,36 @@ public sealed class CuentaPorCobrarDetalleViewModel : DetalleViewModelBase<Cuent
     {
         try { accion(); Cerrar(true); }
         catch (InvalidOperationException ex) { _dialogos.Informar("No se pudo actualizar el saldo a favor", ex.Message); }
+    }
+
+    private void RegistrarCargo()
+    {
+        var editor = new CargoClienteEditorViewModel(_servicio.NotasParaVincular(Documento.Id));
+        if (_dialogos.MostrarEditor(editor))
+            EjecutarAjuste(() => _servicio.RegistrarCargo(Documento.Id, editor.Tipo!.Valor, editor.Fecha!.Value,
+                editor.Vencimiento!.Value, editor.MontoValor, editor.Concepto, editor.Referencia, editor.Nota?.Id));
+    }
+
+    private void RegistrarIslr()
+    {
+        var editor = new RetencionIslrEditorViewModel(Documento, _servicio.DeudasCliente(Documento.ClienteId));
+        if (_dialogos.MostrarEditor(editor))
+            EjecutarAjuste(() => _servicio.RegistrarRetencionIslr(Documento.ClienteId, editor.AgenteRif,
+                editor.Numero, editor.Fecha!.Value, editor.TotalValor, editor.Aplicaciones()));
+    }
+
+    private void RevertirAjuste(string ajuste, Action<string> revertir)
+    {
+        var editor = new MotivoEditorViewModel($"Revertir {ajuste}", "La reversión quedará en el historial de la cuenta.",
+            "Motivo de la reversión", "Indique el motivo de la reversión.");
+        if (_dialogos.MostrarEditor(editor))
+            EjecutarAjuste(() => revertir(editor.Motivo));
+    }
+
+    private void EjecutarAjuste(Action accion)
+    {
+        try { accion(); Cerrar(true); }
+        catch (InvalidOperationException ex) { _dialogos.Informar("No se pudo actualizar el estado de cuenta", ex.Message); }
     }
 
     private void ImprimirRecibo()

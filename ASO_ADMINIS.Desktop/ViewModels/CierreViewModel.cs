@@ -25,10 +25,15 @@ public sealed class CierreViewModel : PantallaViewModelBase
     private readonly ISesionActual _sesion;
 
     public CierreViewModel(Modulo modulo, Submodulo submodulo)
+        : this(modulo, submodulo, new ServicioDialogo(), SesionActual.Instancia)
+    {
+    }
+
+    internal CierreViewModel(Modulo modulo, Submodulo submodulo, IServicioDialogo dialogos, ISesionActual sesion)
         : base(modulo, submodulo)
     {
-        _dialogos = new ServicioDialogo();
-        _sesion = SesionActual.Instancia;
+        _dialogos = dialogos;
+        _sesion = sesion;
         _servicio = new CierreService(DataSourceFactory.CrearVentas(), DataSourceFactory.CrearCierresZ(),
                                       DataSourceFactory.CrearEmisorFiscal(), _sesion);
         _turnos = DataSourceFactory.CrearServicioTurnos(_sesion);
@@ -176,7 +181,9 @@ public sealed class CierreViewModel : PantallaViewModelBase
             _dialogos.Informar($"Turno cerrado · {cerrado.CajaCodigo}",
                 $"Esperado: Bs. {cerrado.EsperadoBs:N2} · US$ {cerrado.EsperadoDivisa:N2}\n" +
                 $"Contado: Bs. {cerrado.ContadoBs:N2} · US$ {cerrado.ContadoDivisa:N2}\n\n" +
-                (cerrado.Cuadra ? "Cuadra." : $"Diferencia: {cerrado.DiferenciaTexto}"));
+                (cerrado.Cuadra ? "Cuadra." : $"Diferencia: {cerrado.DiferenciaTexto}") +
+                (cerrado.ContadoBs > 0 || cerrado.ContadoDivisa > 0
+                    ? "\n\nEl supervisor registra la entrega en Finanzas → Banco → Pendientes de ingreso." : string.Empty));
         }
         catch (InvalidOperationException ex)
         {

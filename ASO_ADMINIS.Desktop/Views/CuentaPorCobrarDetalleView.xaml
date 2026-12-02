@@ -59,6 +59,42 @@
         </DataGrid.Columns>
       </DataGrid>
 
+      <DockPanel Margin="0,20,0,8" LastChildFill="False">
+        <TextBlock Text="Intereses y mora" Style="{StaticResource CardTitleStyle}" />
+        <WrapPanel DockPanel.Dock="Right">
+          <Button Content="Registrar cargo" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding RegistrarCargoCommand}" />
+          <Button Content="Revertir cargo" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding RevertirCargoCommand}"
+                  CommandParameter="{Binding SelectedItem, ElementName=TablaCargos}" />
+        </WrapPanel>
+      </DockPanel>
+      <DataGrid x:Name="TablaCargos" Style="{StaticResource DataGridStyle}" ItemsSource="{Binding Cargos}" MaxHeight="170">
+        <DataGrid.Columns>
+          <controls:ColumnaTexto Header="Tipo" Binding="{Binding TipoTexto}" Width="*" />
+          <controls:ColumnaTexto Header="Concepto" Binding="{Binding Concepto}" Width="2*" />
+          <controls:ColumnaTexto Header="Respaldo" Binding="{Binding Referencia}" Width="*" />
+          <controls:ColumnaNumero Header="Monto en Bs" Binding="{Binding MontoBs, StringFormat=N2}" Width="*" />
+          <controls:ColumnaTexto Header="Reversión" Binding="{Binding FechaReversion, StringFormat=d}" Width="*" />
+        </DataGrid.Columns>
+      </DataGrid>
+
+      <DockPanel Margin="0,20,0,8" LastChildFill="False">
+        <TextBlock Text="ISLR recibido" Style="{StaticResource CardTitleStyle}" />
+        <WrapPanel DockPanel.Dock="Right">
+          <Button Content="Registrar comprobante" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding RegistrarIslrCommand}" />
+          <Button Content="Revertir comprobante" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding RevertirIslrCommand}"
+                  CommandParameter="{Binding SelectedItem, ElementName=TablaIslr}" />
+        </WrapPanel>
+      </DockPanel>
+      <DataGrid x:Name="TablaIslr" Style="{StaticResource DataGridStyle}" ItemsSource="{Binding RetencionesIslr}" MaxHeight="170">
+        <DataGrid.Columns>
+          <controls:ColumnaTexto Header="Comprobante" Binding="{Binding Numero}" Width="*" />
+          <controls:ColumnaTexto Header="Agente" Binding="{Binding AgenteRif}" Width="*" />
+          <controls:ColumnaTexto Header="Fecha" Binding="{Binding Fecha, StringFormat=d}" Width="*" />
+          <controls:ColumnaNumero Header="Total comprobante Bs" Binding="{Binding MontoBs, StringFormat=N2}" Width="*" />
+          <controls:ColumnaTexto Header="Reversión" Binding="{Binding FechaReversion, StringFormat=d}" Width="*" />
+        </DataGrid.Columns>
+      </DataGrid>
+
       <TextBlock Text="Movimientos" Style="{StaticResource CardTitleStyle}" Margin="0,20,0,8" />
       <Border Style="{StaticResource SectionCardStyle}" Padding="0">
         <DataGrid Style="{StaticResource DataGridStyle}" ItemsSource="{Binding Movimientos}"

@@ -44,8 +44,20 @@ public static class PlanCuotasCredito
             var importe = i == numero - 1 ? capital - importeRegular * i : importeRegular;
             obligaciones.Add(new($"Cuota {i + 1}", Vencimiento(primera, cuenta.FrecuenciaCuotas, i), importe, importe));
         }
-        obligaciones.AddRange(movimientos.Where(m => m.Tipo == TipoMovimientoCuentaPorCobrar.NotaDebito)
-            .Select(m => new CuotaCredito($"Nota de débito {m.DocumentoOrigen}", m.Fecha.Date, m.MontoBs, m.MontoBs)));
+        var eventos = movimientos.ToList();
+        var revertidos = eventos.Where(m => m.Tipo is TipoMovimientoCuentaPorCobrar.ReversionCargoManual or
+            TipoMovimientoCuentaPorCobrar.DesvinculacionCargo).Select(m => m.CargoClienteId).ToHashSet();
+        var vinculos = eventos.Where(m => m.Tipo == TipoMovimientoCuentaPorCobrar.VinculacionCargo &&
+            m.DocumentoVentaId.HasValue && !revertidos.Contains(m.CargoClienteId)).ToDictionary(m => m.DocumentoVentaId!.Value);
+        obligaciones.AddRange(eventos.Where(m => m.Tipo == TipoMovimientoCuentaPorCobrar.NotaDebito)
+            .Select(m =>
+            {
+                var vinculo = m.DocumentoVentaId is { } id ? vinculos.GetValueOrDefault(id) : null;
+                return new CuotaCredito(vinculo?.Descripcion ?? $"Nota de débito {m.DocumentoOrigen}",
+                    vinculo?.VencimientoCargo ?? m.Fecha.Date, m.MontoBs, m.MontoBs);
+            }));
+        obligaciones.AddRange(eventos.Where(m => m.Tipo == TipoMovimientoCuentaPorCobrar.CargoManual && !revertidos.Contains(m.CargoClienteId))
+            .Select(m => new CuotaCredito(m.Descripcion, m.VencimientoCargo ?? m.Fecha.Date, m.MontoBs, m.MontoBs)));
 
         var saldo = Math.Max(0m, cuenta.SaldoBs);
         var disponible = Math.Max(0m, obligaciones.Sum(c => c.ImporteBs) - saldo);

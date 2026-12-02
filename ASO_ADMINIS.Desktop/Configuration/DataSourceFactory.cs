@@ -127,8 +127,15 @@ public static class DataSourceFactory
         var banco = new BancoService(CrearMovimientosBanco(), CrearCuentasBancarias(), sesion);
         return new CuentasPorCobrarService(CrearCuentasPorCobrar(), CrearCobrosCliente(),
             CrearMovimientosCuentaPorCobrar(), banco, CrearCuentasBancarias(), CrearTurnos(),
-            CrearTasasCambio(), CrearOrganizaciones(), sesion, new SqlAplicacionSaldoClienteDataSource());
+            CrearTasasCambio(), CrearOrganizaciones(), sesion, new SqlAplicacionSaldoClienteDataSource(), CrearTesoreria(sesion),
+            new SqlCargoClienteDataSource(), new SqlRetencionIslrDataSource());
     }
+
+    public static TesoreriaService CrearTesoreria(ISesionActual sesion) =>
+        new(CrearTurnos(), CrearVentas(), CrearCobrosCliente(), new SqlEntregaEfectivoDataSource(),
+            new SqlIngresoTesoreriaDataSource(), CrearMovimientosBanco(),
+            new BancoService(CrearMovimientosBanco(), CrearCuentasBancarias(), sesion), sesion,
+            new SqlAsignacionTurnoPuntoDataSource());
 
     public static TurnosService CrearServicioTurnos(ISesionActual sesion) =>
         new(CrearTurnos(), CrearVentas(), sesion, CrearCobrosCliente(), new SqlReembolsoVentaDataSource());

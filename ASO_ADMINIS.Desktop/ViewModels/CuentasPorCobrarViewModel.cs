@@ -20,7 +20,7 @@ public sealed class CuentasPorCobrarViewModel : PantallaCrudViewModel<CuentaPorC
     {
     }
 
-    private CuentasPorCobrarViewModel(Modulo modulo, Submodulo submodulo, ICuentaPorCobrarDataSource fuente,
+    internal CuentasPorCobrarViewModel(Modulo modulo, Submodulo submodulo, ICuentaPorCobrarDataSource fuente,
                                       CuentasPorCobrarService servicio, IServicioDialogo dialogos, ISesionActual sesion)
         : base(modulo, submodulo, fuente, dialogos, sesion)
     {

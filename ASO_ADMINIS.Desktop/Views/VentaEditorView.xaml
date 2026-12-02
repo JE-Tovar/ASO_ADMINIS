@@ -294,6 +294,7 @@
                 <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding FechaVencimiento}" />
               </controls:FormField>
               <TextBlock Text="{Binding PlanCuotasTexto}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding ExposicionCreditoTexto}" TextWrapping="Wrap" />
             </StackPanel>
           </StackPanel>
         </Border>
@@ -421,9 +422,18 @@
                                      FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMutedBrush}" />
                           <TextBox Style="{StaticResource FormTextBoxStyle}"
                                    ToolTip="N° de operación, últimos dígitos de la tarjeta…"
+                                   MaxLength="60"
                                    Text="{Binding Referencia, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
                       </Grid>
+
+                      <StackPanel Margin="0,8,0,0"
+                                  Visibility="{Binding RequiereCuenta, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="Cuenta de destino" Margin="0,0,0,2" FontSize="{StaticResource FsCaption}"
+                                   Foreground="{DynamicResource TextMutedBrush}" />
+                        <ComboBox Style="{StaticResource FormComboBoxStyle}" DisplayMemberPath="NombreConMoneda"
+                                  ItemsSource="{Binding CuentasDisponibles}" SelectedItem="{Binding CuentaSeleccionada}" />
+                      </StackPanel>
 
                       <TextBlock Text="{Binding EquivalenteTexto}" FontSize="{StaticResource FsCaption}"
                                  Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />

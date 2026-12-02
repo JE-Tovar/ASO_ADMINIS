@@ -130,6 +130,8 @@ public static class MatrizPermisos
             Permisos.CuentasPorCobrar.Cobrar,
             Permisos.CuentasPorCobrar.AnularCobro,
             Permisos.CuentasPorCobrar.AplicarSaldo,
+            Permisos.CuentasPorCobrar.GestionarCargos,
+            Permisos.CuentasPorCobrar.GestionarIslr,
             Permisos.Ver("Finanzas.CuentasPorCobrar"),
             Permisos.Ventas.NotaDebito,
             Permisos.Ventas.Contingencia,

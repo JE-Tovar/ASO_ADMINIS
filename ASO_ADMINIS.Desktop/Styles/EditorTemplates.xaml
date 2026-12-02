@@ -192,6 +192,104 @@
     <views:CerrarTurnoEditorView />
   </DataTemplate>
 
+  <DataTemplate DataType="{x:Type vm:EntregaEfectivoEditorViewModel}">
+    <StackPanel>
+      <TextBlock Text="{Binding Descripcion}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+      <controls:FormField Etiqueta="Efectivo recibido para depositar">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Monto, UpdateSourceTrigger=PropertyChanged}"
+                 TextAlignment="Right" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Fondo que quedó en caja">
+        <TextBlock Text="{Binding FondoTexto}" FontWeight="{StaticResource FwMedium}" />
+      </controls:FormField>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:IngresoTesoreriaEditorViewModel}">
+    <views:IngresoTesoreriaEditorView />
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:CargoClienteEditorViewModel}">
+    <StackPanel>
+      <controls:FormField Etiqueta="Tipo de cargo">
+        <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Tipos}" DisplayMemberPath="Texto" SelectedItem="{Binding Tipo}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Nota de débito ya registrada" Ayuda="Vincule una nota existente cuando respalde el mismo cargo.">
+        <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Notas}" DisplayMemberPath="Texto" SelectedItem="{Binding Nota}" />
+      </controls:FormField>
+      <UniformGrid Columns="2">
+        <controls:FormField Etiqueta="Fecha del cargo" Margin="0,0,12,0">
+          <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding Fecha}" />
+        </controls:FormField>
+        <controls:FormField Etiqueta="Vencimiento">
+          <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding Vencimiento}" />
+        </controls:FormField>
+      </UniformGrid>
+      <controls:FormField Etiqueta="Importe en Bs">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Monto, UpdateSourceTrigger=PropertyChanged}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Concepto">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="180" Text="{Binding Concepto, UpdateSourceTrigger=PropertyChanged}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Referencia de respaldo">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="60" Text="{Binding Referencia, UpdateSourceTrigger=PropertyChanged}" />
+      </controls:FormField>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:RetencionIslrEditorViewModel}">
+    <StackPanel>
+      <TextBlock Text="{Binding ClienteTexto}" Style="{StaticResource CardTitleStyle}" />
+      <UniformGrid Columns="4">
+        <controls:FormField Etiqueta="RIF del agente" Margin="0,0,12,0">
+          <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding AgenteRif, UpdateSourceTrigger=PropertyChanged}" />
+        </controls:FormField>
+        <controls:FormField Etiqueta="Número del comprobante" Margin="0,0,12,0">
+          <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="60" Text="{Binding Numero, UpdateSourceTrigger=PropertyChanged}" />
+        </controls:FormField>
+        <controls:FormField Etiqueta="Fecha" Margin="0,0,12,0">
+          <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding Fecha}" />
+        </controls:FormField>
+        <controls:FormField Etiqueta="Importe total en Bs">
+          <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Total, UpdateSourceTrigger=PropertyChanged}" />
+        </controls:FormField>
+      </UniformGrid>
+      <DataGrid Style="{StaticResource DataGridStyle}" ItemsSource="{Binding Cuentas}" MaxHeight="270" Margin="0,12,0,0">
+        <DataGrid.Columns>
+          <controls:ColumnaTexto Header="Factura" Binding="{Binding Cuenta.NumeroFactura}" Width="2*" />
+          <controls:ColumnaTexto Header="Emisión" Binding="{Binding Cuenta.EmisionTexto}" Width="*" />
+          <controls:ColumnaNumero Header="Pendiente en Bs" Binding="{Binding Cuenta.SaldoTexto}" Width="*" />
+          <DataGridTemplateColumn Header="Aplicar Bs" Width="*">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <TextBox Style="{StaticResource FormTextBoxStyle}" TextAlignment="Right"
+                         Text="{Binding Monto, UpdateSourceTrigger=PropertyChanged}" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+        </DataGrid.Columns>
+      </DataGrid>
+      <TextBlock Text="{Binding DistribucionTexto}" Style="{StaticResource FormLabelStyle}" Margin="0,8,0,0" />
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:AsignarTurnoPuntoEditorViewModel}">
+    <StackPanel>
+      <TextBlock Text="{Binding Descripcion}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+      <controls:FormField Etiqueta="Turno del pago">
+        <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Turnos}"
+                  DisplayMemberPath="Etiqueta" SelectedItem="{Binding Turno}" />
+      </controls:FormField>
+      <TextBlock Text="No hay turnos para la caja y fecha de este pago." TextWrapping="Wrap"
+                 Visibility="{Binding SinTurnos, Converter={StaticResource BoolToVis}}" />
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:DetalleIngresoTesoreriaViewModel}">
+    <TextBox Text="{Binding Contenido, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+             Style="{StaticResource FormTextBoxStyle}" />
+  </DataTemplate>
+
   <!-- Administración -->
 
   <DataTemplate DataType="{x:Type vm:CajaEditorViewModel}">

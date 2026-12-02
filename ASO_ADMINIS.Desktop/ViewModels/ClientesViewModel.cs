@@ -13,6 +13,7 @@ namespace ASO_ADMINIS.Desktop.ViewModels;
 public sealed class ClientesViewModel : PantallaCrudViewModel<Cliente, int>
 {
     private readonly IClienteDataSource _clientes;
+    private readonly ISesionActual _sesion;
 
     public ClientesViewModel(Modulo modulo, Submodulo submodulo)
         : this(modulo, submodulo, DataSourceFactory.CrearClientes(), new ServicioDialogo(), SesionActual.Instancia)
@@ -27,6 +28,7 @@ public sealed class ClientesViewModel : PantallaCrudViewModel<Cliente, int>
         : base(modulo, submodulo, clientes, dialogos, sesion)
     {
         _clientes = clientes;
+        _sesion = sesion;
     }
 
     protected override string ModuloPermiso => "Clientes";
@@ -39,5 +41,5 @@ public sealed class ClientesViewModel : PantallaCrudViewModel<Cliente, int>
     protected override Cliente CrearNuevo() => new() { Activo = true };
 
     protected override CrudEditorViewModelBase<Cliente> CrearEditor(Cliente item) =>
-        new ClienteEditorViewModel(item, _clientes);
+        new ClienteEditorViewModel(item, _clientes, _sesion.Puede(Permisos.Clientes.LimiteCredito));
 }

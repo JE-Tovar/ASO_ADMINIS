@@ -43,7 +43,13 @@ public enum TipoMovimientoCuentaPorCobrar
     SaldoFavorEntregado,
     SaldoFavorRecibido,
     ReversionSaldoFavorEntregado,
-    ReversionSaldoFavorRecibido
+    ReversionSaldoFavorRecibido,
+    CargoManual,
+    ReversionCargoManual,
+    VinculacionCargo,
+    DesvinculacionCargo,
+    RetencionIslr,
+    ReversionRetencionIslr
 }
 
 /// <summary>
@@ -154,6 +160,9 @@ public class MovimientoCuentaPorCobrar : IEntidad<int>, IDeOrganizacion
     public int? CobroClienteId { get; set; }
     public int? DocumentoVentaId { get; set; }
     public int? AplicacionSaldoId { get; set; }
+    public int? CargoClienteId { get; set; }
+    public int? RetencionIslrId { get; set; }
+    public DateTime? VencimientoCargo { get; set; }
     public string DocumentoOrigen { get; set; } = string.Empty;
     public DateTime Fecha { get; set; }
     public TipoMovimientoCuentaPorCobrar Tipo { get; set; }
@@ -163,7 +172,8 @@ public class MovimientoCuentaPorCobrar : IEntidad<int>, IDeOrganizacion
     public DateTime FechaCreacion { get; set; }
 
     public decimal EfectoBs => Tipo is TipoMovimientoCuentaPorCobrar.Cobro
-        or TipoMovimientoCuentaPorCobrar.RetencionIva
+        or TipoMovimientoCuentaPorCobrar.RetencionIva or TipoMovimientoCuentaPorCobrar.RetencionIslr
+        or TipoMovimientoCuentaPorCobrar.ReversionCargoManual
         or TipoMovimientoCuentaPorCobrar.NotaCredito or TipoMovimientoCuentaPorCobrar.AnulacionReembolso
         or TipoMovimientoCuentaPorCobrar.SaldoFavorRecibido or TipoMovimientoCuentaPorCobrar.ReversionSaldoFavorEntregado
         ? -MontoBs : MontoBs;
@@ -180,6 +190,12 @@ public class MovimientoCuentaPorCobrar : IEntidad<int>, IDeOrganizacion
         TipoMovimientoCuentaPorCobrar.SaldoFavorRecibido => "Saldo a favor recibido",
         TipoMovimientoCuentaPorCobrar.ReversionSaldoFavorEntregado => "Reversión de saldo aplicado",
         TipoMovimientoCuentaPorCobrar.ReversionSaldoFavorRecibido => "Reversión de saldo recibido",
+        TipoMovimientoCuentaPorCobrar.CargoManual => "Cargo manual",
+        TipoMovimientoCuentaPorCobrar.ReversionCargoManual => "Reversión de cargo",
+        TipoMovimientoCuentaPorCobrar.VinculacionCargo => "Cargo vinculado a nota",
+        TipoMovimientoCuentaPorCobrar.DesvinculacionCargo => "Reversión de vínculo",
+        TipoMovimientoCuentaPorCobrar.RetencionIslr => "Retención de ISLR",
+        TipoMovimientoCuentaPorCobrar.ReversionRetencionIslr => "Reversión de retención ISLR",
         _ => "Nota de débito"
     };
     public string FechaTexto => Fecha.ToString("dd/MM/yyyy");

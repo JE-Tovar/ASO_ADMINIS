@@ -49,7 +49,7 @@
         </Grid.ColumnDefinitions>
 
         <StackPanel Grid.Column="0">
-          <controls:FormField Etiqueta="Monto">
+          <controls:FormField Etiqueta="{Binding EtiquetaMonto}">
             <TextBox Style="{StaticResource FormTextBoxStyle}"
                      Text="{Binding Monto, UpdateSourceTrigger=PropertyChanged}" />
           </controls:FormField>
@@ -65,10 +65,25 @@
         <StackPanel Grid.Column="4">
           <controls:FormField Etiqueta="Referencia">
             <TextBox Style="{StaticResource FormTextBoxStyle}"
-                     Text="{Binding Referencia, UpdateSourceTrigger=PropertyChanged}" />
+                     MaxLength="60" Text="{Binding Referencia, UpdateSourceTrigger=PropertyChanged}" />
           </controls:FormField>
         </StackPanel>
       </Grid>
+
+      <StackPanel Visibility="{Binding EsCambio, Converter={StaticResource BoolToVis}}">
+        <controls:FormField Etiqueta="{Binding EtiquetaAbono}">
+          <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Acreditado, UpdateSourceTrigger=PropertyChanged}" />
+        </controls:FormField>
+        <TextBlock Text="{Binding TasaEfectivaTexto}" Style="{StaticResource FormLabelStyle}" />
+        <TextBlock Text="{Binding BcvTexto}" Foreground="{DynamicResource TextMutedBrush}" />
+        <controls:FormField Etiqueta="Comisión separada" Ayuda="Use este campo si el extracto muestra un débito adicional por la comisión.">
+          <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Comision, UpdateSourceTrigger=PropertyChanged}" />
+        </controls:FormField>
+        <controls:FormField Etiqueta="Cuenta del débito de comisión">
+          <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding CuentasComision}"
+                    DisplayMemberPath="NombreConMoneda" SelectedItem="{Binding CuentaComision}" />
+        </controls:FormField>
+      </StackPanel>
 
       <controls:FormField Etiqueta="Concepto">
         <TextBox Style="{StaticResource FormTextBoxStyle}"
@@ -76,9 +91,6 @@
                  ToolTip="Opcional: si se deja vacío se escribe «Transferencia origen → destino»" />
       </controls:FormField>
 
-      <TextBlock TextWrapping="Wrap" FontSize="{StaticResource FsCaption}" Margin="0,8,0,0"
-                 Foreground="{DynamicResource TextMutedBrush}"
-                 Text="Se escriben dos movimientos enlazados, una salida y una entrada: el disponible total del centro no cambia. Anular uno anula el otro." />
     </StackPanel>
   </StackPanel>
 </UserControl>

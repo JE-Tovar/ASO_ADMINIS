@@ -42,6 +42,7 @@ public sealed class VentasService
     private readonly IAuthService? _auth;
     private readonly IUsuarioDataSource? _usuarios;
     private readonly ICrudDataSource<ReglaDescuentoPago, int>? _reglas;
+    private readonly ICuentaBancariaDataSource? _cuentasBancarias;
 
     public VentasService(IVentaDataSource ventas,
                          IArticuloDataSource articulos,
@@ -58,7 +59,8 @@ public sealed class VentasService
                          CuentasPorCobrarService? cuentasPorCobrar = null,
                          IAuthService? auth = null,
                          IUsuarioDataSource? usuarios = null,
-                         ICrudDataSource<ReglaDescuentoPago, int>? reglas = null)
+                         ICrudDataSource<ReglaDescuentoPago, int>? reglas = null,
+                         ICuentaBancariaDataSource? cuentasBancarias = null)
     {
         _ventas = ventas;
         _articulos = articulos;
@@ -78,7 +80,11 @@ public sealed class VentasService
         _auth = auth;
         _usuarios = usuarios;
         _reglas = reglas;
+        _cuentasBancarias = cuentasBancarias;
     }
+
+    public IReadOnlyList<CuentaBancaria> CuentasBancariasActivas() => _cuentasBancarias?.GetActivas().ToList() ?? [];
+    public decimal DeudaVigenteCliente(int clienteId) => _cuentasPorCobrar?.DeudaVigente(clienteId) ?? 0m;
 
     private static bool EsAdministrador(Usuario u, int organizacionId) =>
         u.OrganizacionId == organizacionId && u.Activo && !u.DebeCambiarPassword &&
@@ -374,6 +380,29 @@ public sealed class VentasService
             return false;
         }
 
+        foreach (var pago in factura.Pagos.Where(p => TesoreriaService.EsPagoBancario(p.Metodo)))
+        {
+            if (!TesoreriaService.EsMonto(pago.EsDivisa ? pago.MontoDivisa : pago.MontoBs) ||
+                (pago.EsDivisa && pago.MontoDivisa <= 0))
+            {
+                error = "Use un monto bancario positivo con hasta dos decimales en la moneda del pago.";
+                return false;
+            }
+            if (_cuentasBancarias is null)
+                continue;
+            var cuenta = pago.CuentaBancariaId is { } id ? _cuentasBancarias.GetById(id) : null;
+            if (cuenta is not { Activa: true } || !TesoreriaService.CoincideMoneda(TesoreriaService.MonedaDe(pago.Metodo), cuenta.Moneda))
+            {
+                error = $"Seleccione una cuenta activa en la moneda del pago por {pago.MetodoTexto}.";
+                return false;
+            }
+            if (pago.Referencia.Trim().Length is 0 or > 60)
+            {
+                error = $"Indique la referencia del pago por {pago.MetodoTexto} (hasta 60 caracteres).";
+                return false;
+            }
+        }
+
         var pendiente = CalculoFiscal.Pendiente(factura);
         var cashea = factura.Pagos.Where(p => p.Metodo == MetodoPago.Cashea).ToArray();
         if (cashea.Length != 0 && (factura.CondicionPago != CondicionVenta.Contado ||
@@ -475,6 +504,8 @@ public sealed class VentasService
         // caja pueda vender lo mismo entre medio.
         return EmisionAtomica(() =>
         {
+            if (!PuedeFacturar(out var turnoCerrado))
+                throw new InvalidOperationException(turnoCerrado);
             var factura = PrepararNueva(borrador, TipoDocumentoVenta.Factura, usuarioId);
             FijarDesdeCatalogo(factura);
             Preparar(factura);
@@ -484,6 +515,7 @@ public sealed class VentasService
 
             RegistrarCliente(factura);
             ExigirClientePersistidoParaCredito(factura);
+            ExigirLimiteCredito(factura);
             return EmitirYGuardar(factura, guardada =>
             {
                 RegistrarSalida(guardada, usuarioId);
@@ -516,6 +548,8 @@ public sealed class VentasService
         control = RangosContingencia.Resolver(control, _rangos?.GetAll() ?? [], NumerosDeControlUsados()).NumeroControl;
 
         var factura = PrepararNueva(borrador, TipoDocumentoVenta.Factura, usuarioId);
+        if (factura.TurnoId is null && factura.Pagos.Any(p => TesoreriaService.EsPagoPunto(p.Metodo)))
+            throw new InvalidOperationException("Para registrar pagos por punto de venta en contingencia necesitas un turno abierto.");
         FijarDesdeCatalogo(factura);
         Preparar(factura);
         if (!Validar(factura, out var error))
@@ -524,6 +558,7 @@ public sealed class VentasService
 
         RegistrarCliente(factura);
         ExigirClientePersistidoParaCredito(factura);
+        ExigirLimiteCredito(factura);
         factura.NumeroFiscal = numeroDocumento.Trim();
         factura.NumeroControl = control;
         factura.SerialEmisor = "CONTINGENCIA";
@@ -781,6 +816,13 @@ public sealed class VentasService
     {
         var documento = borrador.Clonar();
         documento.Id = 0;
+        foreach (var pago in documento.Pagos)
+        {
+            pago.Id = 0;
+            pago.Referencia = pago.Referencia.Trim();
+            if (!TesoreriaService.EsPagoBancario(pago.Metodo))
+                pago.CuentaBancariaId = null;
+        }
         documento.Tipo = tipo;
         documento.Fecha = DateTime.Now;
         var caja = _caja();
@@ -834,6 +876,21 @@ public sealed class VentasService
         if (factura.CondicionPago == CondicionVenta.Credito && factura.ClienteId is null or 0)
             throw new InvalidOperationException(
                 "La venta a crédito necesita un cliente registrado en el padrón; no se emitió la factura.");
+    }
+
+    private void ExigirLimiteCredito(Venta factura)
+    {
+        if (factura.CondicionPago != CondicionVenta.Credito || factura.ClienteId is not { } clienteId || _clientes is null)
+            return;
+        var cliente = _clientes.PorId(clienteId);
+        if (cliente is null || !ClientesService.MismaIdentificacion(cliente.Rif, factura.ClienteRif))
+            throw new InvalidOperationException("La identificación no corresponde al cliente de la venta a crédito.");
+        if (cliente.LimiteCreditoBs is not { } limite)
+            return;
+
+        var nuevoSaldo = CalculoFiscal.Redondear(CalculoFiscal.Pendiente(factura));
+        if (nuevoSaldo > 0 && DeudaVigenteCliente(clienteId) + nuevoSaldo > limite)
+            throw new InvalidOperationException($"La venta supera el límite de crédito de Bs {limite:N2} del cliente.");
     }
 
     /// <summary>
@@ -912,6 +969,8 @@ public sealed class VentasService
             catch (Exception) when (intento < intentos && NumeroYaTomado(documento.Numero))
             {
                 documento.Id = 0;
+                foreach (var pago in documento.Pagos)
+                    pago.Id = 0;
                 continue;
             }
             catch (Exception ex)

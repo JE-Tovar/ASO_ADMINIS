@@ -62,6 +62,8 @@ public static class Permisos
         public const string Cobrar = "CuentasPorCobrar.Cobrar";
         public const string AnularCobro = "CuentasPorCobrar.AnularCobro";
         public const string AplicarSaldo = "CuentasPorCobrar.AplicarSaldo";
+        public const string GestionarCargos = "CuentasPorCobrar.GestionarCargos";
+        public const string GestionarIslr = "CuentasPorCobrar.GestionarIslr";
     }
 
     public static class Banco
@@ -109,6 +111,7 @@ public static class Permisos
     /// <summary>Padrón de clientes (Ventas · Clientes).</summary>
     public static class Clientes
     {
+        public const string LimiteCredito = "Clientes.LimiteCredito";
         public const string Crear = "Clientes.Crear";
         public const string Editar = "Clientes.Editar";
         public const string Eliminar = "Clientes.Eliminar";

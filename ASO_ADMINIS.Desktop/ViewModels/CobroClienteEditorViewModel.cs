@@ -37,8 +37,10 @@ public sealed class CobroClienteEditorViewModel : CrudEditorViewModelBase<CobroC
     }
 
     public bool EsDivisa => MetodoSeleccionado is { } m && Venta.EsDivisa(m.Valor);
-    public bool RequiereBanco => MetodoSeleccionado?.Valor is MetodoPago.Debito or MetodoPago.Credito
-        or MetodoPago.PagoMovil or MetodoPago.Transferencia or MetodoPago.Zelle;
+    public bool RequiereBanco => MetodoSeleccionado is { } m && TesoreriaService.EsPagoBancario(m.Valor);
+    public string DestinoTexto => MetodoSeleccionado?.Valor is { } metodo && TesoreriaService.EsPagoPunto(metodo)
+        ? "Requiere un turno abierto. El pago quedará pendiente en el lote de ese turno en Banco."
+        : RequiereBanco ? "Verifique el abono en la cuenta antes de registrar el recibo." : string.Empty;
     public string MonedaTexto => EsDivisa ? "Monto recibido (US$)" : "Monto recibido (Bs)";
     public string EquivalenteTexto => EsDivisa
         ? Tasa > 0 && MontoValor > 0
@@ -100,7 +102,7 @@ public sealed class CobroClienteEditorViewModel : CrudEditorViewModelBase<CobroC
     private void AvisarCalculo()
     {
         foreach (var nombre in new[] { nameof(EsDivisa), nameof(RequiereBanco), nameof(MonedaTexto),
-                     nameof(EquivalenteTexto), nameof(AvisoIgtf) })
+                     nameof(EquivalenteTexto), nameof(AvisoIgtf), nameof(DestinoTexto) })
             OnPropertyChanged(nombre);
     }
 
@@ -124,6 +126,11 @@ public sealed class CobroClienteEditorViewModel : CrudEditorViewModelBase<CobroC
         if (RequiereBanco && CuentaSeleccionada is null)
         {
             error = "Seleccione la cuenta bancaria de destino.";
+            return false;
+        }
+        if (RequiereBanco && string.IsNullOrWhiteSpace(Referencia))
+        {
+            error = "Indique la referencia del cobro bancario.";
             return false;
         }
         if (!EsDivisa && MontoValor - _cuenta.SaldoBs > 0.005m)

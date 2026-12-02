@@ -54,7 +54,7 @@
                Text="{Binding Observaciones, UpdateSourceTrigger=PropertyChanged}" />
     </controls:FormField>
 
-    <TextBlock Text="Esperado = fondo + efectivo cobrado en las facturas del turno − vuelto. Un reintegro en efectivo por nota de crédito no se descuenta solo: anótalo aquí."
+    <TextBlock Text="El efectivo esperado incluye el fondo y los cobros en efectivo, con el vuelto y los reembolsos registrados descontados."
                FontSize="{StaticResource FsCaption}" TextWrapping="Wrap"
                Foreground="{DynamicResource TextMutedBrush}" Margin="0,8,0,0" />
   </StackPanel>

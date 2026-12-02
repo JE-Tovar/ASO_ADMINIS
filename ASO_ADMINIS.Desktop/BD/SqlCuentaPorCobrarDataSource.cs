@@ -11,4 +11,6 @@ public class SqlCuentaPorCobrarDataSource : SqlCrudDataSource<CuentaPorCobrar, i
 
     public CuentaPorCobrar? GetByVenta(int ventaId) =>
         Consultar(q => q.Where(c => c.VentaId == ventaId)).SingleOrDefault();
+
+    public IEnumerable<CuentaPorCobrar> GetByCliente(int clienteId) => Consultar(q => q.Where(c => c.ClienteId == clienteId));
 }

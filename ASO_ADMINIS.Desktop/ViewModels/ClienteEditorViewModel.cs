@@ -15,7 +15,7 @@ public sealed class ClienteEditorViewModel : CrudEditorViewModelBase<Cliente>
     private readonly Cliente _original;
     private readonly IClienteDataSource _clientes;
 
-    public ClienteEditorViewModel(Cliente original, IClienteDataSource clientes)
+    public ClienteEditorViewModel(Cliente original, IClienteDataSource clientes, bool puedeCambiarLimite = false)
     {
         _original = original;
         _clientes = clientes;
@@ -26,9 +26,13 @@ public sealed class ClienteEditorViewModel : CrudEditorViewModelBase<Cliente>
         Telefono = original.Telefono;
         Correo = original.Correo;
         Activo = original.Activo;
+        PuedeCambiarLimite = puedeCambiarLimite;
+        LimiteCredito = original.LimiteCreditoBs?.ToString("0.00") ?? string.Empty;
     }
 
     public override string Titulo => _original.Id == 0 ? "Nuevo cliente" : $"Editar cliente {_original.Rif}";
+    public bool PuedeCambiarLimite { get; }
+    public string LimiteCredito { get; set; }
 
     private string _rif = string.Empty;
     public string Rif
@@ -84,6 +88,11 @@ public sealed class ClienteEditorViewModel : CrudEditorViewModelBase<Cliente>
 
     protected override bool Validar(out string? error)
     {
+        if (PuedeCambiarLimite && !Montos.Leer(LimiteCredito, out _))
+        {
+            error = "El límite debe ser un importe no negativo. Deje el campo vacío para quitar el límite.";
+            return false;
+        }
         return ClientesService.Validar(ObtenerResultado(), _clientes, out error);
     }
 
@@ -96,6 +105,8 @@ public sealed class ClienteEditorViewModel : CrudEditorViewModelBase<Cliente>
         cliente.Telefono = Telefono.Trim();
         cliente.Correo = Correo.Trim();
         cliente.Activo = Activo;
+        if (PuedeCambiarLimite)
+            cliente.LimiteCreditoBs = string.IsNullOrWhiteSpace(LimiteCredito) ? null : decimal.Parse(LimiteCredito);
         return cliente;
     }
 }

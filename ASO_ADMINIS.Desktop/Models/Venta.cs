@@ -348,7 +348,9 @@ public class VentaLinea
 /// <summary>Un medio de pago de la factura (puede haber varios: pago mixto).</summary>
 public class VentaPago
 {
+    public int Id { get; set; }
     public MetodoPago Metodo { get; set; }
+    public int? CuentaBancariaId { get; set; }
 
     /// <summary>Monto en Bs (para un pago en divisa, su equivalente a la tasa del documento).</summary>
     public decimal MontoBs { get; set; }

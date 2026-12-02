@@ -16,6 +16,36 @@ public sealed class EsquemaSqlTests
     private const string MigracionDeLa040 = "20261113182646_QuitarPresentacionesArticulo";
 
     [FactSql]
+    public void BancoCreditoFaseDos_Actualiza_base_anterior_sin_cambiar_importes_ni_conciliaciones()
+    {
+        var cadena = $"Server=(localdb)\\MSSQLLocalDB;Database=AsoPruebaEsquema_{Guid.NewGuid():N};" +
+                     "Trusted_Connection=True;TrustServerCertificate=True;";
+        using var db = new AsoAdminisDbContext(cadena);
+        try
+        {
+            db.GetService<IMigrator>().Migrate("20261202004010_AgruparPuntoDeVentaPorTurno");
+            db.Database.ExecuteSqlRaw("""
+                INSERT INTO Clientes (OrganizacionId, Rif, Nombre, DireccionFiscal, Telefono, Correo, Activo)
+                VALUES (1, N'V-51111111', N'Cliente anterior', N'Caracas', N'', N'', 1);
+
+                INSERT INTO MovimientosBanco (OrganizacionId, CuentaId, CuentaNombre, Fecha, Tipo, Monto, Concepto,
+                    Referencia, Categoria, Origen, Estado, FechaConciliacion, ConciliadoPorId, CreadoPorId, FechaCreacion)
+                VALUES (1, 1, N'Banco anterior', '20261101', 0, 500, N'Abono', N'ANT-1', 7, 0, 1, '20261102', 9, 9, '20261101');
+                """);
+            Assert.EndsWith("_CompletarBancoYCredito", Assert.Single(Esquema.Actualizar(cadena)));
+            Assert.Null(db.Clientes.IgnoreQueryFilters().Single().LimiteCreditoBs);
+            var movimiento = db.MovimientosBanco.IgnoreQueryFilters().Single();
+            Assert.Equal(500m, movimiento.Monto);
+            Assert.Equal(new DateTime(2026, 11, 2), movimiento.FechaConciliacion);
+            Assert.Equal(9, movimiento.ConciliadoPorId);
+        }
+        finally
+        {
+            db.Database.EnsureDeleted();
+        }
+    }
+
+    [FactSql]
     public void La_migracion_conserva_las_compras_y_los_creditos_anteriores()
     {
         var cadena = $"Server=(localdb)\\MSSQLLocalDB;Database=AsoPruebaEsquema_{Guid.NewGuid():N};" +

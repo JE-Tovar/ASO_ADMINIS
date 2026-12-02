@@ -39,8 +39,13 @@ public class AsoAdminisDbContext : DbContext
     public DbSet<CuentaPorCobrar> CuentasPorCobrar { get; set; }
     public DbSet<CobroCliente> CobrosCliente { get; set; }
     public DbSet<MovimientoCuentaPorCobrar> MovimientosCuentaPorCobrar { get; set; }
+    public DbSet<CargoCliente> CargosCliente { get; set; }
+    public DbSet<RetencionIslrRecibida> RetencionesIslr { get; set; }
     public DbSet<CuentaBancaria> CuentasBancarias { get; set; }
     public DbSet<MovimientoBanco> MovimientosBanco { get; set; }
+    public DbSet<EntregaEfectivo> EntregasEfectivo { get; set; }
+    public DbSet<IngresoTesoreria> IngresosTesoreria { get; set; }
+    public DbSet<AsignacionTurnoPunto> AsignacionesTurnoPunto { get; set; }
     public DbSet<GastoVario> GastosVarios { get; set; }
     public DbSet<ConceptoGastoFijo> ConceptosGastosFijos { get; set; }
 
@@ -283,8 +288,7 @@ public class AsoAdminisDbContext : DbContext
             entity.OwnsMany(v => v.Pagos, pago =>
             {
                 pago.WithOwner().HasForeignKey("VentaId");
-                pago.Property<int>("Id");
-                pago.HasKey("Id");
+                pago.HasKey(p => p.Id);
                 pago.ToTable("VentaPagos");
                 pago.Property(x => x.MontoBs).HasColumnType("decimal(18,2)");
                 pago.Property(x => x.MontoDivisa).HasColumnType("decimal(18,2)");
@@ -426,6 +430,7 @@ public class AsoAdminisDbContext : DbContext
             entity.Property(c => c.DireccionFiscal).HasMaxLength(300);
             entity.Property(c => c.Telefono).HasMaxLength(40);
             entity.Property(c => c.Correo).HasMaxLength(120);
+            entity.Property(c => c.LimiteCreditoBs).HasPrecision(18, 2);
 
             // Respaldo del "no repetir RIF" de ClientesService.Validar.
             entity.HasIndex(c => new { c.OrganizacionId, c.Rif }).IsUnique();
@@ -559,6 +564,36 @@ public class AsoAdminisDbContext : DbContext
             entity.Ignore(m => m.MontoTexto);
         });
 
+        modelBuilder.Entity<CargoCliente>(entity =>
+        {
+            entity.HasIndex(c => new { c.OrganizacionId, c.CuentaPorCobrarId });
+            entity.HasIndex(c => new { c.OrganizacionId, c.NotaDebitoId }).IsUnique()
+                .HasFilter("[NotaDebitoId] IS NOT NULL AND [FechaReversion] IS NULL");
+            entity.HasOne<CuentaPorCobrar>().WithMany().HasForeignKey(c => c.CuentaPorCobrarId).OnDelete(DeleteBehavior.Restrict);
+            entity.Property(c => c.MontoBs).HasPrecision(18, 2);
+            entity.Property(c => c.Concepto).HasMaxLength(180);
+            entity.Property(c => c.Referencia).HasMaxLength(60);
+            entity.Property(c => c.MotivoReversion).HasMaxLength(300);
+        });
+
+        modelBuilder.Entity<RetencionIslrRecibida>(entity =>
+        {
+            entity.HasIndex(r => new { r.OrganizacionId, r.AgenteRif, r.Numero }).IsUnique()
+                .HasFilter("[FechaReversion] IS NULL");
+            entity.Property(r => r.AgenteRif).HasMaxLength(15);
+            entity.Property(r => r.Numero).HasMaxLength(60);
+            entity.Property(r => r.MontoBs).HasPrecision(18, 2);
+            entity.Property(r => r.MotivoReversion).HasMaxLength(300);
+            entity.OwnsMany(r => r.Aplicaciones, aplicacion =>
+            {
+                aplicacion.ToTable("AplicacionesRetencionIslr");
+                aplicacion.WithOwner().HasForeignKey("RetencionIslrId");
+                aplicacion.HasKey("RetencionIslrId", nameof(AplicacionRetencionIslr.CuentaPorCobrarId));
+                aplicacion.HasOne<CuentaPorCobrar>().WithMany().HasForeignKey(a => a.CuentaPorCobrarId).OnDelete(DeleteBehavior.Restrict);
+                aplicacion.Property(a => a.MontoBs).HasPrecision(18, 2);
+            });
+        });
+
         modelBuilder.Entity<CuentaBancaria>(entity =>
         {
             entity.HasKey(c => c.Id);
@@ -610,6 +645,34 @@ public class AsoAdminisDbContext : DbContext
             entity.Ignore(m => m.OrigenTexto);
             entity.Ignore(m => m.DocumentoTexto);
             entity.Ignore(m => m.ConciliacionTexto);
+        });
+
+        modelBuilder.Entity<EntregaEfectivo>(entity =>
+        {
+            entity.HasIndex(x => new { x.OrganizacionId, x.TurnoId, x.Moneda }).IsUnique();
+            entity.HasOne<Turno>().WithMany().HasForeignKey(x => x.TurnoId).OnDelete(DeleteBehavior.Restrict);
+            entity.Property(x => x.MontoEntregado).HasPrecision(18, 2);
+            entity.Property(x => x.FondoRetenido).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<AsignacionTurnoPunto>(entity =>
+        {
+            entity.ToTable("AsignacionesTurnoPunto");
+            entity.HasIndex(a => new { a.OrganizacionId, a.Origen, a.OrigenId }).IsUnique();
+            entity.HasOne<Turno>().WithMany().HasForeignKey(a => a.TurnoId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<IngresoTesoreria>(entity =>
+        {
+            entity.HasIndex(x => x.OrganizacionId);
+            entity.Property(x => x.Comision).HasPrecision(18, 2);
+            entity.OwnsMany(x => x.Aplicaciones, detalle =>
+            {
+                detalle.ToTable("AplicacionesIngresoTesoreria");
+                detalle.WithOwner().HasForeignKey("IngresoTesoreriaId");
+                detalle.HasKey("IngresoTesoreriaId", nameof(AplicacionIngresoTesoreria.Origen), nameof(AplicacionIngresoTesoreria.OrigenId));
+                detalle.Property(x => x.Monto).HasPrecision(18, 2);
+            });
         });
 
         modelBuilder.Entity<ConceptoGastoFijo>(entity =>

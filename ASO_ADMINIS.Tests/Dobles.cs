@@ -264,6 +264,7 @@ internal sealed class SesionTotal : ISesionActual
 internal sealed class EmisorDePrueba : IEmisorFiscal
 {
     private int _correlativo;
+    public int Emisiones => _correlativo;
 
     public string Nombre => "Emisor de prueba";
     public bool TieneReportesXZ => false;

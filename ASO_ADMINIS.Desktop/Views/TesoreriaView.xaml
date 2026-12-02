@@ -1,0 +1,70 @@
+<UserControl x:Class="ASO_ADMINIS.Desktop.Views.TesoreriaView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ASO_ADMINIS.Desktop.Controls">
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="2*" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="3*" />
+    </Grid.RowDefinitions>
+    <Border Style="{StaticResource ToolbarStyle}">
+      <DockPanel LastChildFill="True">
+        <Button DockPanel.Dock="Right" Content="Registrar entrega" Style="{StaticResource PrimaryButtonStyle}"
+                Command="{Binding RegistrarEntregaCommand}" CommandParameter="{Binding SelectedItem, ElementName=TablaEntregas}" />
+        <CheckBox DockPanel.Dock="Right" Content="Incluir registradas" Margin="0,0,12,0" VerticalAlignment="Center"
+                  IsChecked="{Binding IncluirEntregasRegistradas}" />
+        <TextBlock Text="Entregas de efectivo por turno" Style="{StaticResource CardTitleStyle}" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+    <Border Grid.Row="1" Style="{StaticResource SectionCardStyle}" Padding="0">
+      <Grid>
+        <DataGrid x:Name="TablaEntregas" Style="{StaticResource DataGridStyle}" ItemsSource="{Binding Entregas}">
+          <DataGrid.Columns>
+            <controls:ColumnaTexto Header="Cierre" Binding="{Binding Fecha, StringFormat=g}" Width="160" />
+            <controls:ColumnaTexto Header="Turno" Binding="{Binding TurnoId}" Width="70" />
+            <controls:ColumnaTexto Header="Caja" Binding="{Binding Caja}" Width="*" />
+            <controls:ColumnaTexto Header="Cajero" Binding="{Binding Cajero}" Width="2*" />
+            <controls:ColumnaTexto Header="Moneda" Binding="{Binding MonedaTexto}" Width="76" />
+            <controls:ColumnaNumero Header="Contado" Binding="{Binding Contado, StringFormat=N2}" Width="100" />
+            <controls:ColumnaNumero Header="Diferencia" Binding="{Binding Diferencia, StringFormat=N2}" Width="100" />
+            <controls:ColumnaNumero Header="Entregado" Binding="{Binding Entregado, StringFormat=N2, TargetNullValue=—}" Width="100" />
+            <controls:ColumnaNumero Header="Fondo" Binding="{Binding Fondo, StringFormat=N2, TargetNullValue=—}" Width="100" />
+          </DataGrid.Columns>
+        </DataGrid>
+        <controls:EmptyState Titulo="Sin entregas para mostrar"
+                             Detalle="Aquí aparecen los turnos cerrados con efectivo contado."
+                             Visibility="{Binding HasItems, ElementName=TablaEntregas, Converter={StaticResource SinItemsAVis}}" />
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="2" Margin="0,12,0,0" Style="{StaticResource ToolbarStyle}">
+      <DockPanel LastChildFill="True">
+        <Button DockPanel.Dock="Right" Content="Registrar entrada" Style="{StaticResource PrimaryButtonStyle}"
+                Command="{Binding RegistrarIngresoCommand}" CommandParameter="{Binding SelectedItem, ElementName=TablaFondos}" />
+        <Button DockPanel.Dock="Right" Content="Asignar turno" Style="{StaticResource SecondaryButtonStyle}"
+                Command="{Binding AsignarTurnoCommand}" CommandParameter="{Binding SelectedItem, ElementName=TablaFondos}" />
+        <TextBlock Text="Fondos pendientes de ingresar" Style="{StaticResource CardTitleStyle}" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+    <Border Grid.Row="3" Style="{StaticResource SectionCardStyle}" Padding="0">
+      <Grid>
+        <DataGrid x:Name="TablaFondos" Style="{StaticResource DataGridStyle}" ItemsSource="{Binding FilasFondos}">
+          <DataGrid.Columns>
+            <controls:ColumnaTexto Header="Fecha" Binding="{Binding Fecha, StringFormat=d}" Width="92" />
+            <controls:ColumnaTexto Header="Operación" Binding="{Binding TipoTexto}" Width="2*" MinWidth="136" />
+            <controls:ColumnaTexto Header="Origen" Binding="{Binding Documento}" Width="2*" MinWidth="130" />
+            <controls:ColumnaTexto Header="Detalle" Binding="{Binding Detalle}" Width="2*" MinWidth="120" />
+            <controls:ColumnaTexto Header="Referencia" Binding="{Binding Referencia}" Width="1*" MinWidth="90" />
+            <controls:ColumnaTexto Header="Moneda" Binding="{Binding MonedaTexto}" Width="76" />
+            <controls:ColumnaNumero Header="Pendiente" Binding="{Binding Monto, StringFormat=N2}" Width="110" />
+          </DataGrid.Columns>
+        </DataGrid>
+        <controls:EmptyState Titulo="Sin fondos pendientes"
+                             Detalle="Aquí se muestran las entregas para depositar y los pagos por verificar o liquidar."
+                             Visibility="{Binding HasItems, ElementName=TablaFondos, Converter={StaticResource SinItemsAVis}}" />
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

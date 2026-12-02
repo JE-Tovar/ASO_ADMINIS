@@ -37,6 +37,11 @@ public sealed partial class ClientesService
     /// <summary>Lo que debe cumplir un cliente del padrón (identificación, nombre, dirección si tiene RIF, no repetido).</summary>
     public static bool Validar(Cliente cliente, IClienteDataSource clientes, out string? error)
     {
+        if (cliente.LimiteCreditoBs is { } limite && !TesoreriaService.EsMonto(limite))
+        {
+            error = "El límite de crédito debe ser un importe no negativo con hasta dos decimales.";
+            return false;
+        }
         if (Rif.Error(cliente.Rif) is { } errorRif)
         {
             error = errorRif;
@@ -89,6 +94,8 @@ public sealed partial class ClientesService
         Rif.Normalizar(rifOCedula) is null
             ? null
             : _clientes.GetAll().FirstOrDefault(c => MismaIdentificacion(c.Rif, rifOCedula));
+
+    public Cliente? PorId(int id) => _clientes.GetById(id);
 
     /// <summary>
     /// Clientes activos cuyo RIF/C.I. (sin guiones ni puntos) o cuyo nombre contienen lo escrito,

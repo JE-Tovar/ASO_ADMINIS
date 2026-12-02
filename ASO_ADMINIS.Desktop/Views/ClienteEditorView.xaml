@@ -47,6 +47,11 @@
       </StackPanel>
     </Grid>
 
+    <controls:FormField Etiqueta="Límite de crédito en Bs" Ayuda="Vacío deja el crédito sin límite configurado. Cero bloquea nuevas ventas a crédito."
+                        Visibility="{Binding PuedeCambiarLimite, Converter={StaticResource BoolToVis}}">
+      <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding LimiteCredito, UpdateSourceTrigger=PropertyChanged}" />
+    </controls:FormField>
+
     <CheckBox Content="Activo" Margin="0,16,0,0" Cursor="Hand"
               Foreground="{DynamicResource TextPrimaryBrush}"
               IsChecked="{Binding Activo}" />

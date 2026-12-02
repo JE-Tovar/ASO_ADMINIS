@@ -24,6 +24,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     private readonly Venta _original;
     private readonly VentasService _servicio;
     private readonly decimal _tasa;
+    private readonly IReadOnlyList<CuentaBancaria> _cuentasBancarias;
     private AprobacionDescuento? _aprobacionDescuento;
     private string _descuentoGeneral = string.Empty;
     private string _estadoDescuento = string.Empty;
@@ -69,6 +70,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         _original = original;
         _servicio = servicio;
         _tasa = tasaCambio ?? 0m;
+        _cuentasBancarias = servicio.CuentasBancariasActivas();
 
         Articulos = articulos;
         _clientes = clientes;
@@ -309,6 +311,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         OnPropertyChanged(nameof(EsClienteRegistrado));
         OnPropertyChanged(nameof(EsClienteNuevo));
         OnPropertyChanged(nameof(EstadoClienteTexto));
+        OnPropertyChanged(nameof(ExposicionCreditoTexto));
     }
 
     /// <summary>Rellena los cinco campos con la ficha del cliente (y normaliza su RIF a la vista).</summary>
@@ -318,6 +321,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         try
         {
             _clienteCargado = cliente;
+            _deudaCliente = _servicio.DeudaVigenteCliente(cliente.Id);
             ClienteRif = cliente.Rif;
             ClienteNombre = cliente.Nombre;
             ClienteDireccion = cliente.DireccionFiscal;
@@ -454,7 +458,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
 
     private PagoVentaEditorViewModel NuevoPago()
     {
-        var pago = new PagoVentaEditorViewModel(_tasa);
+        var pago = new PagoVentaEditorViewModel(_tasa, _cuentasBancarias);
         pago.Cambio += (_, _) => Recalcular();
         return pago;
     }
@@ -521,7 +525,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
                      nameof(IvaReducidaTexto), nameof(BaseAdicionalTexto), nameof(IvaAdicionalTexto), nameof(IgtfTexto),
                      nameof(TotalTexto), nameof(TotalUsdTexto), nameof(PagadoTexto), nameof(PendienteTexto),
                      nameof(HayReducida), nameof(HayAdicional), nameof(HayIgtf), nameof(HayExento), nameof(DescuentoTotalTexto),
-                     nameof(PlanCuotasTexto),
+                     nameof(PlanCuotasTexto), nameof(ExposicionCreditoTexto),
                      nameof(FaltaCobrar), nameof(HayVuelto), nameof(CobroCompleto), nameof(SinLineas)
                  })
             OnPropertyChanged(nombre);
@@ -543,6 +547,11 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     public string TotalTexto => $"Bs. {_calculado.Total:N2}";
     public string TotalUsdTexto => _tasa > 0 ? $"≈ US$ {_calculado.Total / _tasa:N2}" : string.Empty;
     public string PagadoTexto => $"Bs. {_calculado.Pagos.Sum(p => p.MontoBs):N2}";
+    private decimal _deudaCliente;
+    public string ExposicionCreditoTexto => !EsCredito || _clienteCargado is not { } cliente ? string.Empty :
+        $"Deuda vigente Bs {_deudaCliente:N2} · Crédito disponible " +
+        (cliente.LimiteCreditoBs is { } limite ? $"Bs {Math.Max(0, limite - _deudaCliente):N2}" : "sin límite configurado") +
+        $" · Saldo de esta venta Bs {Math.Max(0, CalculoFiscal.Pendiente(_calculado)):N2}";
 
     /// <summary>Para el color del chip de cobro: falta (ámbar), vuelto (azul) o completo (verde).</summary>
     public bool FaltaCobrar => CalculoFiscal.Pendiente(_calculado) > 0.005m;
@@ -737,10 +746,15 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
 public sealed class PagoVentaEditorViewModel : ViewModelBase
 {
     private readonly decimal _tasa;
+    private readonly IReadOnlyList<CuentaBancaria> _cuentasBancarias;
 
     public event EventHandler? Cambio;
 
-    public PagoVentaEditorViewModel(decimal tasa) => _tasa = tasa;
+    public PagoVentaEditorViewModel(decimal tasa, IReadOnlyList<CuentaBancaria>? cuentasBancarias = null)
+    {
+        _tasa = tasa;
+        _cuentasBancarias = cuentasBancarias ?? [];
+    }
 
     public sealed record OpcionMetodoPago(MetodoPago Valor, string Texto);
 
@@ -761,11 +775,26 @@ public sealed class PagoVentaEditorViewModel : ViewModelBase
                 return;
             OnPropertyChanged(nameof(EsDivisa));
             OnPropertyChanged(nameof(MonedaTexto));
+            OnPropertyChanged(nameof(RequiereCuenta));
+            var cuenta = CuentaSeleccionada;
+            OnPropertyChanged(nameof(CuentasDisponibles));
+            CuentaSeleccionada = CuentasDisponibles.FirstOrDefault(c => c.Id == cuenta?.Id);
             Avisar();
         }
     }
 
     public bool EsDivisa => MetodoSeleccionado is { } m && Venta.EsDivisa(m.Valor);
+    public bool RequiereCuenta => MetodoSeleccionado is { } m && TesoreriaService.EsPagoBancario(m.Valor);
+    public IReadOnlyList<CuentaBancaria> CuentasDisponibles => RequiereCuenta && MetodoSeleccionado is { } m
+        ? _cuentasBancarias.Where(c => TesoreriaService.CoincideMoneda(TesoreriaService.MonedaDe(m.Valor), c.Moneda)).ToList()
+        : [];
+
+    private CuentaBancaria? _cuentaSeleccionada;
+    public CuentaBancaria? CuentaSeleccionada
+    {
+        get => _cuentaSeleccionada;
+        set { if (SetProperty(ref _cuentaSeleccionada, value)) Avisar(); }
+    }
     public string MonedaTexto => EsDivisa ? "US$" : "Bs";
 
     private string _monto = string.Empty;
@@ -779,7 +808,7 @@ public sealed class PagoVentaEditorViewModel : ViewModelBase
     public string Referencia
     {
         get => _referencia;
-        set => SetProperty(ref _referencia, value);
+        set { if (SetProperty(ref _referencia, value)) Avisar(); }
     }
 
     public decimal MontoValor => decimal.TryParse(Monto, out var v) ? v : 0m;
@@ -794,6 +823,7 @@ public sealed class PagoVentaEditorViewModel : ViewModelBase
     public VentaPago Construir() => new()
     {
         Metodo = MetodoSeleccionado!.Valor,
+        CuentaBancariaId = RequiereCuenta ? CuentaSeleccionada?.Id : null,
         MontoDivisa = EsDivisa ? MontoValor : 0m,
         MontoBs = EsDivisa ? CalculoFiscal.Redondear(MontoValor * _tasa) : MontoValor,
         Referencia = Referencia.Trim()

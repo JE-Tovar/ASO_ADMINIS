@@ -1,0 +1,66 @@
+<UserControl x:Class="ASO_ADMINIS.Desktop.Views.IngresoTesoreriaEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ASO_ADMINIS.Desktop.Controls">
+  <StackPanel>
+    <TextBlock Text="{Binding Origen}" FontWeight="{StaticResource FwMedium}" TextWrapping="Wrap"
+               Visibility="{Binding EsDirecto, Converter={StaticResource BoolToVis}}" />
+    <TextBlock Text="{Binding Ayuda}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+
+    <controls:FormField Etiqueta="Cuenta de destino">
+      <ComboBox ItemsSource="{Binding Cuentas}" SelectedItem="{Binding Cuenta}" DisplayMemberPath="NombreConMoneda"
+                Style="{StaticResource FormComboBoxStyle}" />
+    </controls:FormField>
+
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="12" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+      <controls:FormField Etiqueta="Fecha del abono o depósito">
+        <DatePicker SelectedDate="{Binding Fecha}" Style="{StaticResource FormDatePickerStyle}" />
+      </controls:FormField>
+      <controls:FormField Grid.Column="2" Etiqueta="Referencia o comprobante">
+        <TextBox MaxLength="60" Text="{Binding Referencia, UpdateSourceTrigger=PropertyChanged}"
+                 Style="{StaticResource FormTextBoxStyle}" />
+      </controls:FormField>
+    </Grid>
+
+    <DataGrid ItemsSource="{Binding Filas}" Style="{StaticResource DataGridStyle}" Margin="0,8,0,0" MaxHeight="260"
+              Visibility="{Binding EsLote, Converter={StaticResource BoolToVis}}">
+      <DataGrid.Columns>
+        <DataGridTemplateColumn Header="Incluir" Width="60">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate>
+              <CheckBox IsChecked="{Binding Incluida, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+        <controls:ColumnaTexto Header="Origen" Binding="{Binding Fondo.Documento}" Width="2*" MinWidth="130" />
+        <controls:ColumnaTexto Header="Detalle" Binding="{Binding Fondo.Detalle}" Width="2*" MinWidth="100" />
+        <controls:ColumnaTexto Header="Referencia" Binding="{Binding Fondo.Referencia}" Width="1*" MinWidth="80" />
+        <controls:ColumnaNumero Header="Disponible" Binding="{Binding Fondo.Monto, StringFormat=N2}" Width="96" />
+        <DataGridTemplateColumn Header="Aplicar" Width="104">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate>
+              <Grid>
+                <TextBlock Text="{Binding Fondo.Monto, StringFormat=N2}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                <TextBox Text="{Binding Monto, UpdateSourceTrigger=PropertyChanged}" TextAlignment="Right"
+                         Style="{StaticResource FormTextBoxStyle}" Padding="6,2"
+                         Visibility="{Binding EsEditable, Converter={StaticResource BoolToVis}}" />
+              </Grid>
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <controls:FormField Etiqueta="Comisión descontada" Visibility="{Binding EsPunto, Converter={StaticResource BoolToVis}}">
+      <TextBox Text="{Binding Comision, UpdateSourceTrigger=PropertyChanged}" TextAlignment="Right"
+               Style="{StaticResource FormTextBoxStyle}" />
+    </controls:FormField>
+    <TextBlock Text="{Binding Totales}" Margin="0,12,0,0" FontWeight="{StaticResource FwBold}" />
+    <CheckBox Content="Vincular movimiento manual existente" IsChecked="{Binding VincularExistente}" Margin="0,12,0,0" />
+  </StackPanel>
+</UserControl>

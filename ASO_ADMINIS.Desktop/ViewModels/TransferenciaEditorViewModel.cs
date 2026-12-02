@@ -18,11 +18,14 @@ namespace ASO_ADMINIS.Desktop.ViewModels;
 /// </summary>
 public sealed class TransferenciaEditorViewModel : CrudEditorViewModelBase
 {
+    private readonly Func<DateTime, decimal?>? _bcv;
+
     public TransferenciaEditorViewModel(IReadOnlyList<CuentaBancaria> cuentas,
-                                        CuentaBancaria? origenSugerido = null)
+                                        CuentaBancaria? origenSugerido = null, Func<DateTime, decimal?>? bcv = null)
     {
         Cuentas = cuentas;
         _cuentaOrigen = origenSugerido;
+        _bcv = bcv;
     }
 
     public override string Titulo => "Transferir entre cuentas";
@@ -46,28 +49,28 @@ public sealed class TransferenciaEditorViewModel : CrudEditorViewModelBase
     public CuentaBancaria? CuentaOrigen
     {
         get => _cuentaOrigen;
-        set => SetProperty(ref _cuentaOrigen, value);
+        set { if (SetProperty(ref _cuentaOrigen, value)) CambiaronCuentas(); }
     }
 
     private CuentaBancaria? _cuentaDestino;
     public CuentaBancaria? CuentaDestino
     {
         get => _cuentaDestino;
-        set => SetProperty(ref _cuentaDestino, value);
+        set { if (SetProperty(ref _cuentaDestino, value)) CambiaronCuentas(); }
     }
 
     private string _monto = string.Empty;
     public string Monto
     {
         get => _monto;
-        set => SetProperty(ref _monto, value);
+        set { if (SetProperty(ref _monto, value)) OnPropertyChanged(nameof(TasaEfectivaTexto)); }
     }
 
     private DateTime _fecha = DateTime.Today;
     public DateTime Fecha
     {
         get => _fecha;
-        set => SetProperty(ref _fecha, value);
+        set { if (SetProperty(ref _fecha, value)) OnPropertyChanged(nameof(BcvTexto)); }
     }
 
     private string _concepto = string.Empty;
@@ -85,6 +88,34 @@ public sealed class TransferenciaEditorViewModel : CrudEditorViewModelBase
     }
 
     public decimal MontoValor => decimal.TryParse(Monto, out var monto) ? monto : 0m;
+    public bool EsCambio => CuentaOrigen is { } o && CuentaDestino is { } d &&
+        ImportesPorMoneda.Normalizar(o.Moneda) != ImportesPorMoneda.Normalizar(d.Moneda);
+    public string EtiquetaMonto => EsCambio ? $"Importe debitado ({CuentaOrigen?.Moneda})" : "Monto";
+    public string EtiquetaAbono => $"Importe acreditado ({CuentaDestino?.Moneda})";
+    private string _acreditado = string.Empty;
+    public string Acreditado
+    {
+        get => _acreditado;
+        set { if (SetProperty(ref _acreditado, value)) OnPropertyChanged(nameof(TasaEfectivaTexto)); }
+    }
+    public decimal AcreditadoValor => decimal.TryParse(Acreditado, out var valor) ? valor : 0m;
+    public string TasaEfectivaTexto => EsCambio && MontoValor > 0 && AcreditadoValor > 0 &&
+        TesoreriaService.EsMonto(MontoValor) && TesoreriaService.EsMonto(AcreditadoValor)
+        ? $"Tasa efectiva Bs {BancoService.TasaTransferencia(CuentaOrigen!, MontoValor, AcreditadoValor):N6} por USD"
+        : string.Empty;
+    public string BcvTexto => EsCambio && _bcv?.Invoke(Fecha) is { } tasa ? $"BCV referencial Bs {tasa:N4} por USD" : string.Empty;
+    public string Comision { get; set; } = string.Empty;
+    public CuentaBancaria? CuentaComision { get; set; }
+    public IReadOnlyList<CuentaBancaria> CuentasComision => new[] { CuentaOrigen, CuentaDestino }.OfType<CuentaBancaria>().ToList();
+    public decimal ComisionValor => EsCambio && Montos.Leer(Comision, out var valor) ? valor : 0m;
+
+    private void CambiaronCuentas()
+    {
+        CuentaComision = null;
+        foreach (var propiedad in new[] { nameof(EsCambio), nameof(EtiquetaMonto), nameof(EtiquetaAbono),
+                     nameof(TasaEfectivaTexto), nameof(BcvTexto), nameof(CuentasComision), nameof(CuentaComision) })
+            OnPropertyChanged(propiedad);
+    }
 
     protected override bool Validar(out string? error)
     {
@@ -112,18 +143,22 @@ public sealed class TransferenciaEditorViewModel : CrudEditorViewModelBase
             return false;
         }
 
-        if (!decimal.TryParse(Monto, out var monto) || monto <= 0)
+        if (MontoValor <= 0 || !TesoreriaService.EsMonto(MontoValor))
         {
             error = "El monto debe ser un número mayor que cero.";
             return false;
         }
 
-        // Se comprueba aquí y otra vez en el servicio: sin tasa de cambio, mover bolívares a una
-        // cuenta en dólares daría un saldo que no significa nada.
-        if (ImportesPorMoneda.Normalizar(CuentaOrigen.Moneda) != ImportesPorMoneda.Normalizar(CuentaDestino.Moneda))
+        if (EsCambio && (!BancoService.PermiteCambio(CuentaOrigen, CuentaDestino) || AcreditadoValor <= 0 ||
+            !TesoreriaService.EsMonto(AcreditadoValor) || string.IsNullOrWhiteSpace(Referencia)))
         {
-            error = $"No se puede transferir entre cuentas de distinta moneda " +
-                    $"({CuentaOrigen.Moneda} y {CuentaDestino.Moneda}).";
+            error = "Para una transferencia Bs ↔ USD indique el importe acreditado y la referencia del comprobante.";
+            return false;
+        }
+        if (EsCambio && (!Montos.Leer(Comision, out var comision) || !TesoreriaService.EsMonto(comision) ||
+            (comision > 0 && CuentaComision is null)))
+        {
+            error = "Revise el importe y la cuenta de la comisión cobrada por separado.";
             return false;
         }
 

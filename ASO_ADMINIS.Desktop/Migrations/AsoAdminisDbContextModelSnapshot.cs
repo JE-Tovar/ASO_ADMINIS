@@ -230,6 +230,42 @@ namespace ASO_ADMINIS.Desktop.Migrations
                     b.ToTable("Articulos");
                 });
 
+            modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.AsignacionTurnoPunto", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("Fecha")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("OrganizacionId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Origen")
+                        .HasColumnType("int");
+
+                    b.Property<int>("OrigenId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TurnoId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UsuarioId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TurnoId");
+
+                    b.HasIndex("OrganizacionId", "Origen", "OrigenId")
+                        .IsUnique();
+
+                    b.ToTable("AsignacionesTurnoPunto", (string)null);
+                });
+
             modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.Caja", b =>
                 {
                     b.Property<int>("Id")
@@ -265,6 +301,75 @@ namespace ASO_ADMINIS.Desktop.Migrations
                         .IsUnique();
 
                     b.ToTable("Cajas");
+                });
+
+            modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.CargoCliente", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Concepto")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)");
+
+                    b.Property<int>("CuentaPorCobrarId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("Fecha")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("FechaRegistro")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("FechaReversion")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("MontoBs")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("MotivoReversion")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int?>("NotaDebitoId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("OrganizacionId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Referencia")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<int>("Tipo")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UsuarioId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("UsuarioReversionId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("Vencimiento")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CuentaPorCobrarId");
+
+                    b.HasIndex("OrganizacionId", "CuentaPorCobrarId");
+
+                    b.HasIndex("OrganizacionId", "NotaDebitoId")
+                        .IsUnique()
+                        .HasFilter("[NotaDebitoId] IS NOT NULL AND [FechaReversion] IS NULL");
+
+                    b.ToTable("CargosCliente");
                 });
 
             modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.CierreZ", b =>
@@ -366,6 +471,10 @@ namespace ASO_ADMINIS.Desktop.Migrations
                         .IsRequired()
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
+
+                    b.Property<decimal?>("LimiteCreditoBs")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("Nombre")
                         .IsRequired()
@@ -775,6 +884,47 @@ namespace ASO_ADMINIS.Desktop.Migrations
                     b.ToTable("EntradasInventario");
                 });
 
+            modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.EntregaEfectivo", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("Fecha")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("FondoRetenido")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("Moneda")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("MontoEntregado")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("OrganizacionId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TurnoId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UsuarioId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TurnoId");
+
+                    b.HasIndex("OrganizacionId", "TurnoId", "Moneda")
+                        .IsUnique();
+
+                    b.ToTable("EntregasEfectivo");
+                });
+
             modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.FacturaProveedor", b =>
                 {
                     b.Property<int>("Id")
@@ -982,6 +1132,31 @@ namespace ASO_ADMINIS.Desktop.Migrations
                     b.ToTable("GastosVarios");
                 });
 
+            modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.IngresoTesoreria", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Comision")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("OrganizacionId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Tipo")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizacionId");
+
+                    b.ToTable("IngresosTesoreria");
+                });
+
             modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.MovimientoBanco", b =>
                 {
                     b.Property<int>("Id")
@@ -1133,6 +1308,9 @@ namespace ASO_ADMINIS.Desktop.Migrations
                     b.Property<int?>("AplicacionSaldoId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("CargoClienteId")
+                        .HasColumnType("int");
+
                     b.Property<int?>("CobroClienteId")
                         .HasColumnType("int");
 
@@ -1167,8 +1345,14 @@ namespace ASO_ADMINIS.Desktop.Migrations
                     b.Property<int>("OrganizacionId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("RetencionIslrId")
+                        .HasColumnType("int");
+
                     b.Property<int>("Tipo")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("VencimientoCargo")
+                        .HasColumnType("datetime2");
 
                     b.HasKey("Id");
 
@@ -1695,6 +1879,62 @@ namespace ASO_ADMINIS.Desktop.Migrations
                         .IsUnique();
 
                     b.ToTable("ReglasDescuentoPago", (string)null);
+                });
+
+            modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.RetencionIslrRecibida", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AgenteRif")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("nvarchar(15)");
+
+                    b.Property<int>("ClienteId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("Fecha")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("FechaRegistro")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("FechaReversion")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("MontoBs")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("MotivoReversion")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("Numero")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<int>("OrganizacionId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UsuarioId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("UsuarioReversionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizacionId", "AgenteRif", "Numero")
+                        .IsUnique()
+                        .HasFilter("[FechaReversion] IS NULL");
+
+                    b.ToTable("RetencionesIslr");
                 });
 
             modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.RetencionIvaRecibida", b =>
@@ -2243,6 +2483,24 @@ namespace ASO_ADMINIS.Desktop.Migrations
                     b.ToTable("Ventas");
                 });
 
+            modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.AsignacionTurnoPunto", b =>
+                {
+                    b.HasOne("ASO_ADMINIS.Desktop.Models.Turno", null)
+                        .WithMany()
+                        .HasForeignKey("TurnoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.CargoCliente", b =>
+                {
+                    b.HasOne("ASO_ADMINIS.Desktop.Models.CuentaPorCobrar", null)
+                        .WithMany()
+                        .HasForeignKey("CuentaPorCobrarId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.EntradaInventario", b =>
                 {
                     b.OwnsMany("ASO_ADMINIS.Desktop.Models.EntradaInventarioLinea", "Lineas", b1 =>
@@ -2307,6 +2565,15 @@ namespace ASO_ADMINIS.Desktop.Migrations
                     b.Navigation("Lineas");
                 });
 
+            modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.EntregaEfectivo", b =>
+                {
+                    b.HasOne("ASO_ADMINIS.Desktop.Models.Turno", null)
+                        .WithMany()
+                        .HasForeignKey("TurnoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.FacturaProveedor", b =>
                 {
                     b.OwnsMany("ASO_ADMINIS.Desktop.Models.FacturaProveedorLinea", "Lineas", b1 =>
@@ -2356,6 +2623,67 @@ namespace ASO_ADMINIS.Desktop.Migrations
                         .HasForeignKey("ASO_ADMINIS.Desktop.Models.FotoArticulo", "ArticuloId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.IngresoTesoreria", b =>
+                {
+                    b.OwnsMany("ASO_ADMINIS.Desktop.Models.AplicacionIngresoTesoreria", "Aplicaciones", b1 =>
+                        {
+                            b1.Property<int>("IngresoTesoreriaId")
+                                .HasColumnType("int");
+
+                            b1.Property<int>("Origen")
+                                .HasColumnType("int");
+
+                            b1.Property<int>("OrigenId")
+                                .HasColumnType("int");
+
+                            b1.Property<decimal>("Monto")
+                                .HasPrecision(18, 2)
+                                .HasColumnType("decimal(18,2)");
+
+                            b1.HasKey("IngresoTesoreriaId", "Origen", "OrigenId");
+
+                            b1.ToTable("AplicacionesIngresoTesoreria", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IngresoTesoreriaId");
+                        });
+
+                    b.Navigation("Aplicaciones");
+                });
+
+            modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.RetencionIslrRecibida", b =>
+                {
+                    b.OwnsMany("ASO_ADMINIS.Desktop.Models.AplicacionRetencionIslr", "Aplicaciones", b1 =>
+                        {
+                            b1.Property<int>("RetencionIslrId")
+                                .HasColumnType("int");
+
+                            b1.Property<int>("CuentaPorCobrarId")
+                                .HasColumnType("int");
+
+                            b1.Property<decimal>("MontoBs")
+                                .HasPrecision(18, 2)
+                                .HasColumnType("decimal(18,2)");
+
+                            b1.HasKey("RetencionIslrId", "CuentaPorCobrarId");
+
+                            b1.HasIndex("CuentaPorCobrarId");
+
+                            b1.ToTable("AplicacionesRetencionIslr", (string)null);
+
+                            b1.HasOne("ASO_ADMINIS.Desktop.Models.CuentaPorCobrar", null)
+                                .WithMany()
+                                .HasForeignKey("CuentaPorCobrarId")
+                                .OnDelete(DeleteBehavior.Restrict)
+                                .IsRequired();
+
+                            b1.WithOwner()
+                                .HasForeignKey("RetencionIslrId");
+                        });
+
+                    b.Navigation("Aplicaciones");
                 });
 
             modelBuilder.Entity("ASO_ADMINIS.Desktop.Models.SalidaInventario", b =>
@@ -2518,6 +2846,9 @@ namespace ASO_ADMINIS.Desktop.Migrations
                                 .HasColumnType("int");
 
                             SqlServerPropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<int?>("CuentaBancariaId")
+                                .HasColumnType("int");
 
                             b1.Property<int>("Metodo")
                                 .HasColumnType("int");

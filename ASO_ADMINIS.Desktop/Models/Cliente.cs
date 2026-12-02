@@ -30,6 +30,7 @@ public class Cliente : IEntidad<int>, IDeOrganizacion, IConVersion
     public string Telefono { get; set; } = string.Empty;
     public string Correo { get; set; } = string.Empty;
     public bool Activo { get; set; } = true;
+    public decimal? LimiteCreditoBs { get; set; }
 
     public string EstadoTexto => Activo ? "Activo" : "Inactivo";
     public string Etiqueta => $"{Rif} · {Nombre}";

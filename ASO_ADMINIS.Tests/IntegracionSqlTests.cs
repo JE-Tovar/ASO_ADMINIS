@@ -44,8 +44,7 @@ public sealed class BaseTemporal : IDisposable
         Environment.SetEnvironmentVariable("ASO_ConnectionStrings__AsoAdminisDb",
             $"Server=(localdb)\\MSSQLLocalDB;Database={nombre};Trusted_Connection=True;TrustServerCertificate=True;");
 
-        using (var db = new AsoAdminisDbContext())
-            db.Database.Migrate();
+        Esquema.Actualizar();
 
         using (var db = new AsoAdminisDbContext())
         {
@@ -639,6 +638,241 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
         {
             Ambito.Fijar(bd.Organizacion);
         }
+    }
+
+    [FactSql]
+    public void Una_factura_mixta_llega_a_banco_por_abono_liquidacion_y_deposito()
+    {
+        var turnos = new SqlTurnoDataSource();
+        var cobros = new SqlCobroClienteDataSource();
+        var movimientos = new SqlMovimientoBancoDataSource();
+        var cuentas = new SqlCuentaBancariaDataSource();
+        var caja = new SqlCajaDataSource().Add(new Caja { Codigo = "TES-01" });
+        var sesion = new SesionTotal { CajaActual = caja };
+        var tesoreria = ASO_ADMINIS.Desktop.Configuration.DataSourceFactory.CrearTesoreria(sesion);
+        var cxc = ASO_ADMINIS.Desktop.Configuration.DataSourceFactory.CrearServicioCuentasPorCobrar(sesion);
+        var servicioTurnos = new TurnosService(turnos, new SqlVentaDataSource(), sesion, cobros);
+        var turno = servicioTurnos.Abrir(0m, 0m);
+        var cuenta = cuentas.Add(new CuentaBancaria { Nombre = "Banco de tesorería", Moneda = "Bs" });
+        var articulos = new SqlArticuloDataSource();
+        var salidas = new SqlSalidaInventarioDataSource();
+        var entradas = new SqlEntradaInventarioDataSource();
+        var articulo = articulos.Add(new Articulo
+        {
+            Codigo = $"TR-{Guid.NewGuid():N}"[..18], Descripcion = "Servicio de tesorería", Activo = true,
+            Tipo = TipoArticulo.Servicio, PrecioVenta = 10m, Alicuota = TipoAlicuota.Exento
+        });
+        var borrador = FacturaDe(articulo.Id);
+        borrador.CondicionPago = CondicionVenta.Credito;
+        borrador.FechaVencimientoCredito = DateTime.Today.AddDays(15);
+        borrador.Pagos =
+        [
+            new() { Metodo = MetodoPago.EfectivoBs, MontoBs = 100m },
+            new() { Metodo = MetodoPago.PagoMovil, MontoBs = 50m, Referencia = "PM-001", CuentaBancariaId = cuenta.Id },
+            new() { Metodo = MetodoPago.Debito, MontoBs = 200m, Referencia = "POS-001", CuentaBancariaId = cuenta.Id }
+        ];
+        var ventas = new VentasService(new SqlVentaDataSource(), articulos, salidas, entradas,
+            new InventarioService(articulos, entradas, salidas), sesion, new EmisorDePrueba(),
+            organizacion: () => bd.Organizacion, turno: servicioTurnos.TurnoParaFacturar,
+            clientes: new ClientesService(new SqlClienteDataSource(), sesion), cuentasPorCobrar: cxc, cuentasBancarias: cuentas);
+        var factura = ventas.EmitirFactura(borrador, 1);
+        var guardada = new SqlVentaDataSource().GetById(factura.Id)!;
+        Assert.All(guardada.Pagos, p => Assert.True(p.Id > 0));
+        Assert.Empty(movimientos.GetByCuenta(cuenta.Id));
+
+        var cuentaCliente = cxc.DeLaFactura(factura.Id)!;
+        var recibo = cxc.RegistrarCobro(cuentaCliente, new CobroCliente
+        {
+            Metodo = MetodoPago.Credito, MontoBs = 50m, CuentaBancariaId = cuenta.Id,
+            Referencia = "POS-002", Fecha = DateTime.Today
+        }, 1);
+        Assert.Empty(movimientos.GetByCuenta(cuenta.Id));
+
+        servicioTurnos.Cerrar(turno, 100m, 0m, string.Empty);
+        var entrega = tesoreria.RegistrarEntrega(turno.Id, MonedaGasto.Bs, 60m);
+        var fondos = tesoreria.FondosPendientes();
+        var deposito = Registrar(TipoIngresoTesoreria.Deposito, "DEP-001", 0m,
+            fondos.Where(f => f.Origen == OrigenFondos.EntregaTurno && f.OrigenId == entrega.Id), 40m);
+        var directo = Registrar(TipoIngresoTesoreria.AbonoDirecto, "PM-001", 0m,
+            fondos.Where(f => f.Referencia == "PM-001"));
+        var lote = Registrar(TipoIngresoTesoreria.LiquidacionPunto, "NETO-001", 10m,
+            fondos.Where(f => f.Referencia is "POS-001" or "POS-002"));
+
+        Assert.Equal(40m, deposito.Monto);
+        Assert.Contains(factura.NumeroFiscalTexto, tesoreria.Detalle(deposito));
+        Assert.Equal(50m, directo.Monto);
+        Assert.Equal(240m, lote.Monto);
+        Assert.Equal(20m, Assert.Single(tesoreria.FondosPendientes(), f => f.OrigenId == entrega.Id && f.Origen == OrigenFondos.EntregaTurno).Monto);
+        Assert.Throws<InvalidOperationException>(() => cxc.AnularCobro(recibo, "Prueba", 1));
+        var banco = new BancoService(movimientos, cuentas, sesion);
+        banco.Anular(lote, "Prueba de reapertura");
+        cxc.AnularCobro(recibo, "Prueba", 1);
+        Assert.False(cobros.GetById(recibo.Id)!.Vigente);
+        Assert.Contains("POS-001", tesoreria.FondosPendientes().Select(f => f.Referencia));
+
+        MovimientoBanco Registrar(TipoIngresoTesoreria tipo, string referencia, decimal comision,
+            IEnumerable<FondoPendiente> fuentes, decimal? importe = null) => tesoreria.RegistrarIngreso(tipo,
+            new AsientoBanco(cuenta.Id, DateTime.Today, referencia), comision,
+            fuentes.Select(f => new AplicacionIngresoTesoreria { Origen = f.Origen, OrigenId = f.OrigenId, Monto = importe ?? f.Monto }).ToList());
+    }
+
+    [FactSql]
+    public async Task BancoCreditoFaseDos_Transferencia_moneda_comision_y_reversion_atomica()
+    {
+        var cuentas = new SqlCuentaBancariaDataSource();
+        var movimientos = new SqlMovimientoBancoDataSource();
+        var sesion = new SesionTotal();
+        var banco = new BancoService(movimientos, cuentas, sesion);
+        var bs = cuentas.Add(new CuentaBancaria { Nombre = "Cambio bolívares", Moneda = "Bs", SaldoInicial = 2000m });
+        var usd = cuentas.Add(new CuentaBancaria { Nombre = "Cambio dólares", Moneda = "USD", SaldoInicial = 100m });
+        var hoy = DateTime.Today;
+
+        var bancoConFallo = new BancoService(new BancoFallaEnSegundoAsiento(), cuentas, sesion);
+        Assert.Throws<InvalidOperationException>(() => bancoConFallo.Transferir(bs.Id, usd.Id, 400m, hoy, "", "FALLA-FX", 1, 10m));
+        Assert.Empty(movimientos.GetByCuenta(bs.Id));
+        Assert.Empty(movimientos.GetByCuenta(usd.Id));
+
+        using var inicio = new ManualResetEventSlim(false);
+        var intentos = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+        {
+            inicio.Wait();
+            try { return banco.Transferir(bs.Id, usd.Id, 400m, hoy, "", "FX-01", 1, 10m, 1m, usd.Id).Salida; }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("esa referencia")) { return null; }
+        })).ToArray();
+        inicio.Set();
+        var salida = Assert.Single((await Task.WhenAll(intentos)).OfType<MovimientoBanco>());
+        var grupo = movimientos.GetByOrigen(OrigenMovimiento.Transferencia, salida.Id).ToList();
+        Assert.Equal(3, grupo.Count);
+        Assert.Equal(1600m, banco.SaldoDeLibro(bs.Id));
+        Assert.Equal(109m, banco.SaldoDeLibro(usd.Id));
+        var comision = Assert.Single(grupo, m => m.Categoria == CategoriaMovimiento.ComisionBancaria);
+        var conciliada = banco.Conciliar(comision, 1);
+        Assert.Throws<InvalidOperationException>(() => banco.Anular(salida, "Error de prueba"));
+        banco.Desconciliar(conciliada);
+        banco.Anular(comision, "Error de prueba");
+        Assert.All(movimientos.GetByOrigen(OrigenMovimiento.Transferencia, salida.Id), m => Assert.Equal(EstadoMovimientoBanco.Anulado, m.Estado));
+        Assert.Equal(2000m, banco.SaldoDeLibro(bs.Id));
+        Assert.Equal(100m, banco.SaldoDeLibro(usd.Id));
+
+        var inversa = banco.Transferir(usd.Id, bs.Id, 11m, hoy, "", "FX-02", 1, 450m);
+        Assert.Equal(11m, inversa.Salida.Monto);
+        Assert.Equal(450m, inversa.Entrada.Monto);
+        Assert.Equal(2450m, banco.SaldoDeLibro(bs.Id));
+        Assert.Equal(89m, banco.SaldoDeLibro(usd.Id));
+    }
+
+    [FactSql]
+    public async Task BancoCreditoFaseDos_Limite_en_emision_con_anticipo_y_dos_cajas()
+    {
+        var articulos = new SqlArticuloDataSource();
+        var entradas = new SqlEntradaInventarioDataSource();
+        var salidas = new SqlSalidaInventarioDataSource();
+        var clientes = new SqlClienteDataSource();
+        var cliente = clientes.Add(new Cliente { Rif = "V-78765432", Nombre = "Cliente con límite", DireccionFiscal = "Caracas", LimiteCreditoBs = 600m });
+        var articulo = articulos.Add(new Articulo
+        {
+            Codigo = "CREDITO-LIMITE", Descripcion = "Revisión de equipo", Tipo = TipoArticulo.Servicio, PrecioVenta = 10m, Alicuota = TipoAlicuota.Exento
+        });
+        var otroTurno = new SqlTurnoDataSource().Add(new Turno
+        {
+            CajaId = new SqlCajaDataSource().Add(new Caja { Codigo = "LIMITE-02" }).Id,
+            CajaCodigo = "LIMITE-02", UsuarioId = 1, Apertura = DateTime.Now
+        });
+        var emisor = new EmisorDePrueba();
+        var uno = Servicio(bd.Caja, bd.Turno);
+        var dos = Servicio(new SqlCajaDataSource().GetById(otroTurno.CajaId)!, otroTurno);
+        var primera = uno.EmitirFactura(BorradorCredito(), 1);
+        using var inicio = new ManualResetEventSlim(false);
+        var intentos = new[] { uno, dos }.Select(servicio => Task.Run(() =>
+        {
+            inicio.Wait();
+            try { return servicio.EmitirFactura(BorradorCredito(), 1); }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("límite de crédito")) { return null; }
+        })).ToArray();
+        inicio.Set();
+        var segunda = Assert.Single((await Task.WhenAll(intentos)).OfType<Venta>());
+        Assert.NotEqual(primera.Id, segunda.Id);
+        var deuda = new SqlCuentaPorCobrarDataSource().GetByCliente(cliente.Id).ToList();
+        Assert.Equal(2, deuda.Count);
+        Assert.Equal(600m, deuda.Sum(c => c.SaldoBs));
+        Assert.Equal(2, emisor.Emisiones);
+
+        VentasService Servicio(Caja caja, Turno turno)
+        {
+            var sesion = new SesionTotal { CajaActual = caja };
+            return new VentasService(new SqlVentaDataSource(), articulos, salidas, entradas,
+                new InventarioService(articulos, entradas, salidas), sesion, emisor, turno: () => turno,
+                clientes: new ClientesService(clientes, sesion),
+                cuentasPorCobrar: ASO_ADMINIS.Desktop.Configuration.DataSourceFactory.CrearServicioCuentasPorCobrar(sesion));
+        }
+
+        Venta BorradorCredito()
+        {
+            var borrador = FacturaDe(articulo.Id);
+            borrador.ClienteRif = cliente.Rif;
+            borrador.ClienteNombre = cliente.Nombre;
+            borrador.CondicionPago = CondicionVenta.Credito;
+            borrador.FechaVencimientoCredito = DateTime.Today.AddDays(10);
+            borrador.Pagos[0].MontoBs = 100m;
+            return borrador;
+        }
+    }
+
+    [FactSql]
+    public void BancoCreditoFaseDos_Cargos_y_comprobante_Islr_reproyectan_saldo_y_se_revierten()
+    {
+        var sesion = new SesionTotal();
+        var banco = new SqlMovimientoBancoDataSource();
+        var cuentas = new SqlCuentaPorCobrarDataSource();
+        var servicio = ASO_ADMINIS.Desktop.Configuration.DataSourceFactory.CrearServicioCuentasPorCobrar(sesion);
+        var una = Cuenta(-8301, 100m);
+        var otra = Cuenta(-8302, 80m);
+        var hoy = DateTime.Today;
+        var cantidadAsientos = banco.GetAll().Count();
+
+        var mora = servicio.RegistrarCargo(una.Id, TipoCargoCliente.Mora, hoy, hoy.AddDays(7), 15m, "Mora acordada", "AC-01", null);
+        Assert.Equal(115m, cuentas.GetById(una.Id)!.SaldoBs);
+        Assert.Equal(15m, Assert.Single(servicio.Cuotas(cuentas.GetById(una.Id)!), c => c.Vence == hoy.AddDays(7)).SaldoBs);
+        servicio.RevertirCargo(mora.Id, "Corrección");
+        Assert.Equal(100m, cuentas.GetById(una.Id)!.SaldoBs);
+        Assert.Single(servicio.Cuotas(cuentas.GetById(una.Id)!));
+
+        var nota = new Venta { Id = -8303, DocumentoAfectadoId = una.VentaId, Tipo = TipoDocumentoVenta.NotaDebito,
+            NumeroFiscal = "ND-8303", Fecha = hoy, Total = 10m };
+        servicio.AjustarPorNota(nota, 1);
+        var vinculo = servicio.RegistrarCargo(una.Id, TipoCargoCliente.Interes, hoy, hoy.AddDays(10), 10m, "Interés", "ND-8303", nota.Id);
+        Assert.Equal(110m, cuentas.GetById(una.Id)!.SaldoBs);
+        Assert.Equal(10m, Assert.Single(servicio.Cuotas(cuentas.GetById(una.Id)!), c => c.Vence == hoy.AddDays(10)).SaldoBs);
+        servicio.RevertirCargo(vinculo.Id, "Se corrige el vínculo");
+        Assert.Equal(110m, cuentas.GetById(una.Id)!.SaldoBs);
+
+        var reparto = new[] { new AplicacionRetencionIslr { CuentaPorCobrarId = una.Id, MontoBs = 20m },
+            new AplicacionRetencionIslr { CuentaPorCobrarId = otra.Id, MontoBs = 30m } };
+        Assert.Throws<InvalidOperationException>(() => servicio.RegistrarRetencionIslr(una.ClienteId, "J-00002961-0", "EXCESO", hoy, 81m,
+            [new AplicacionRetencionIslr { CuentaPorCobrarId = otra.Id, MontoBs = 81m }]));
+        var retencion = servicio.RegistrarRetencionIslr(una.ClienteId, "J-00002961-0", "ISLR-8301", hoy, 50m, reparto);
+        Assert.Equal(90m, cuentas.GetById(una.Id)!.SaldoBs);
+        Assert.Equal(50m, cuentas.GetById(otra.Id)!.SaldoBs);
+        Assert.Throws<InvalidOperationException>(() => servicio.RegistrarRetencionIslr(una.ClienteId, "J-00002961-0", "islr-8301", hoy, 50m, reparto));
+        Assert.Equal(retencion.Id, Assert.Single(servicio.RetencionesIslr(otra.Id)).Id);
+        servicio.RevertirRetencionIslr(retencion.Id, "Comprobante sustituido");
+        Assert.Equal(110m, cuentas.GetById(una.Id)!.SaldoBs);
+        Assert.Equal(80m, cuentas.GetById(otra.Id)!.SaldoBs);
+        Assert.NotNull(Assert.Single(servicio.RetencionesIslr(una.Id)).FechaReversion);
+        Assert.Equal(cantidadAsientos, banco.GetAll().Count());
+
+        CuentaPorCobrar Cuenta(int ventaId, decimal monto) => cuentas.Add(new CuentaPorCobrar
+        {
+            VentaId = ventaId, ClienteId = 8300, NumeroFactura = $"F-{Math.Abs(ventaId)}", TotalFacturaBs = monto, SaldoBs = monto,
+            FechaEmision = DateTime.Today.AddDays(-30), FechaVencimiento = DateTime.Today.AddDays(-10)
+        });
+    }
+
+    private sealed class BancoFallaEnSegundoAsiento : SqlMovimientoBancoDataSource
+    {
+        private int _cantidad;
+        public override MovimientoBanco Add(MovimientoBanco item) => ++_cantidad == 2
+            ? throw new InvalidOperationException("Falla simulada en el segundo asiento.") : base.Add(item);
     }
 
     // ---------------------------------------------------------------- Apoyo

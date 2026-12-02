@@ -6,7 +6,7 @@ namespace ASO_ADMINIS.Desktop.Services;
 /// Cuentas por cobrar originadas en Ventas. La factura queda inalterable; cada cobranza crea un
 /// recibo y un movimiento, y actualiza el saldo en Bs dentro de la misma transacción.
 /// </summary>
-public sealed class CuentasPorCobrarService
+public sealed partial class CuentasPorCobrarService
 {
     private readonly ICuentaPorCobrarDataSource _cuentas;
     private readonly ICobroClienteDataSource _cobros;
@@ -18,6 +18,9 @@ public sealed class CuentasPorCobrarService
     private readonly IOrganizacionDataSource _organizaciones;
     private readonly ISesionActual _sesion;
     private readonly ICrudDataSource<AplicacionSaldoCliente, int>? _aplicaciones;
+    private readonly TesoreriaService? _tesoreria;
+    private readonly ICrudDataSource<CargoCliente, int>? _cargos;
+    private readonly ICrudDataSource<RetencionIslrRecibida, int>? _retencionesIslr;
 
     public CuentasPorCobrarService(
         ICuentaPorCobrarDataSource cuentas,
@@ -29,7 +32,10 @@ public sealed class CuentasPorCobrarService
         ITasaCambioDataSource tasas,
         IOrganizacionDataSource organizaciones,
         ISesionActual sesion,
-        ICrudDataSource<AplicacionSaldoCliente, int>? aplicaciones = null)
+        ICrudDataSource<AplicacionSaldoCliente, int>? aplicaciones = null,
+        TesoreriaService? tesoreria = null,
+        ICrudDataSource<CargoCliente, int>? cargos = null,
+        ICrudDataSource<RetencionIslrRecibida, int>? retencionesIslr = null)
     {
         _cuentas = cuentas;
         _cobros = cobros;
@@ -41,9 +47,14 @@ public sealed class CuentasPorCobrarService
         _organizaciones = organizaciones;
         _sesion = sesion;
         _aplicaciones = aplicaciones;
+        _tesoreria = tesoreria;
+        _cargos = cargos;
+        _retencionesIslr = retencionesIslr;
     }
 
     public CuentaPorCobrar? DeLaFactura(int ventaId) => _cuentas.GetByVenta(ventaId);
+
+    public decimal DeudaVigente(int clienteId) => _cuentas.GetByCliente(clienteId).Where(c => c.SaldoBs > 0).Sum(c => c.SaldoBs);
 
     public IReadOnlyList<CobroCliente> Cobros(int cuentaId) =>
         _cobros.GetByCuenta(cuentaId).ToList();
@@ -184,23 +195,22 @@ public sealed class CuentasPorCobrarService
             datos.CajaId = null;
             datos.TurnoId = null;
 
-            if (datos.EsEfectivo)
+            var esPunto = TesoreriaService.EsPagoPunto(datos.Metodo);
+            if (datos.EsEfectivo || esPunto)
             {
-                var turno = TurnoActualPropio();
+                var turno = TurnoActualPropio(esPunto ? "por punto de venta" : "en efectivo");
+                if (esPunto && datos.Fecha < turno.Apertura.Date)
+                    throw new InvalidOperationException("La fecha del pago por punto de venta tiene que corresponder al turno abierto.");
                 datos.CajaId = turno.CajaId;
                 datos.TurnoId = turno.Id;
             }
-            else if (RequiereBanco(datos.Metodo))
+            if (TesoreriaService.EsPagoBancario(datos.Metodo))
             {
                 var bancaria = _cuentasBancarias.GetById(cuentaBancariaSolicitada ?? 0)
                     ?? throw new InvalidOperationException("Seleccione la cuenta bancaria de destino.");
                 if (!bancaria.Activa)
                     throw new InvalidOperationException($"La cuenta {bancaria.Nombre} está cerrada.");
-                var moneda = bancaria.Moneda.Trim();
-                var monedaCorrecta = esDivisa
-                    ? moneda.Equals("USD", StringComparison.OrdinalIgnoreCase) || moneda.Equals("US$", StringComparison.OrdinalIgnoreCase)
-                    : moneda.Equals("Bs", StringComparison.OrdinalIgnoreCase) || moneda.Equals("VES", StringComparison.OrdinalIgnoreCase);
-                if (!monedaCorrecta)
+                if (!TesoreriaService.CoincideMoneda(TesoreriaService.MonedaDe(datos.Metodo), bancaria.Moneda))
                     throw new InvalidOperationException(
                         $"La cuenta {bancaria.Nombre} es en {bancaria.Moneda}; el cobro requiere una cuenta en {(esDivisa ? "USD" : "Bs")}.");
                 datos.CuentaBancariaId = bancaria.Id;
@@ -208,7 +218,7 @@ public sealed class CuentasPorCobrarService
             }
 
             _cobros.Add(datos);
-            if (datos.CuentaBancariaId is not null)
+            if (datos.CuentaBancariaId is not null && !esPunto)
                 _banco.RegistrarCobroCliente(datos, actual, usuarioId);
 
             actual.SaldoBs = CalculoFiscal.Redondear(actual.SaldoBs - datos.MontoBs);
@@ -237,7 +247,7 @@ public sealed class CuentasPorCobrarService
             var cuenta = _cuentas.GetById(actual.CuentaPorCobrarId)?.Clonar()
                 ?? throw new InvalidOperationException("La cuenta por cobrar ya no existe.");
 
-            if (actual.TurnoId is { } turnoId)
+            if (actual.EsEfectivo && actual.TurnoId is { } turnoId)
             {
                 var turno = _turnos.GetById(turnoId)
                     ?? throw new InvalidOperationException("El turno del cobro ya no existe.");
@@ -245,6 +255,8 @@ public sealed class CuentasPorCobrarService
                     throw new InvalidOperationException(
                         "El cobro en efectivo pertenece a un turno cerrado. No se puede anular sin reabrir contablemente ese arqueo.");
             }
+            if (TesoreriaService.EsPagoPunto(actual.Metodo) && _tesoreria?.ReciboLiquidado(actual.Id) == true)
+                throw new InvalidOperationException("El recibo pertenece a una liquidación de punto de venta. Revise la liquidación en Banco antes de anularlo.");
             if (actual.CuentaBancariaId is not null)
                 _banco.AnularCobroCliente(actual, motivo.Trim());
 
@@ -409,12 +421,12 @@ public sealed class CuentasPorCobrarService
         _sesion.UsuarioActual is { } usuario
         && _organizaciones.GetById(usuario.OrganizacionId)?.ContribuyenteEspecial == true;
 
-    private Turno TurnoActualPropio()
+    private Turno TurnoActualPropio(string medio)
     {
         var caja = _sesion.CajaActual
-            ?? throw new InvalidOperationException("Para cobrar en efectivo necesitas una caja asignada.");
+            ?? throw new InvalidOperationException($"Para cobrar {medio} necesitas una caja asignada.");
         var turno = _turnos.AbiertoDe(caja.Id)
-            ?? throw new InvalidOperationException("Para cobrar en efectivo debes tener un turno abierto.");
+            ?? throw new InvalidOperationException($"Para cobrar {medio} debes tener un turno abierto.");
         if (turno.UsuarioId != _sesion.UsuarioActual?.Id)
             throw new InvalidOperationException("El turno abierto pertenece a otro cajero.");
         return turno;
@@ -430,11 +442,6 @@ public sealed class CuentasPorCobrarService
             .Max();
         return $"REC-{ultimo + 1:000000}";
     }
-
-    private static bool RequiereBanco(MetodoPago metodo) =>
-        metodo is MetodoPago.Debito or MetodoPago.Credito or MetodoPago.PagoMovil
-            or MetodoPago.Transferencia or MetodoPago.Zelle;
-
     private static void ActualizarEstado(CuentaPorCobrar cuenta, DateTime? fechaCobro)
     {
         cuenta.Estado = cuenta.SaldoBs > 0
@@ -445,7 +452,8 @@ public sealed class CuentasPorCobrarService
 
     private void AgregarMovimiento(int cuentaId, TipoMovimientoCuentaPorCobrar tipo, decimal monto,
                                    DateTime fecha, string descripcion, int usuarioId, int? cobroId = null,
-                                   int? documentoVentaId = null, string documentoOrigen = "", int? aplicacionSaldoId = null)
+                                   int? documentoVentaId = null, string documentoOrigen = "", int? aplicacionSaldoId = null,
+                                   int? cargoClienteId = null, int? retencionIslrId = null, DateTime? vencimientoCargo = null)
     {
         _movimientos.Add(new MovimientoCuentaPorCobrar
         {
@@ -453,6 +461,9 @@ public sealed class CuentasPorCobrarService
             CobroClienteId = cobroId,
             DocumentoVentaId = documentoVentaId,
             AplicacionSaldoId = aplicacionSaldoId,
+            CargoClienteId = cargoClienteId,
+            RetencionIslrId = retencionIslrId,
+            VencimientoCargo = vencimientoCargo,
             DocumentoOrigen = documentoOrigen,
             Fecha = fecha.Date,
             Tipo = tipo,
