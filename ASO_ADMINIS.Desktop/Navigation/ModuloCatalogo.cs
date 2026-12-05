@@ -65,7 +65,7 @@ public static class ModuloCatalogo
             Iconos.Ventas,
             [
                 new Submodulo("Ventas.Registro", "Registro de ventas",
-                    "Facturas y notas de crédito y débito emitidas; lo vendido se descuenta del almacén.", Iconos.Ventas),
+                    "Facturas, órdenes de entrega y notas de crédito y débito.", Iconos.Ventas),
                 new Submodulo("Ventas.Servicios", "Servicios",
                     "Servicios que se facturan sin mover el almacén (cambio de aceite, recarga de batería…), con su precio fijo.", Iconos.Ventas),
                 new Submodulo("Ventas.Clientes", "Clientes",
@@ -121,7 +121,7 @@ public static class ModuloCatalogo
                 new Submodulo("Reportes.Gastos", "Libro de gastos",
                     "Pagos a proveedores y gastos varios del período, en Bs, con totales y gráficos.", Iconos.Reportes),
                 new Submodulo("Reportes.LibroVentas", "Libro de ventas",
-                    "Libro fiscal del período (mes o quincena), exportable para el contador.", Iconos.CuentasPorPagar)
+                    "Libro fiscal o general del período, para imprimir o exportar a CSV.", Iconos.CuentasPorPagar)
             ]),
     ];
 

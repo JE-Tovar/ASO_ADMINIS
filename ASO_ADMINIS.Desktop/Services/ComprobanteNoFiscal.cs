@@ -64,6 +64,7 @@ public sealed record ComprobanteNoFiscal(
     string NombreArchivo)
 {
     public const string TextoBanda = "DOCUMENTO NO FISCAL · Copia para el cliente";
+    public bool MuestraAlicuota { get; init; } = true;
 
     public sealed record Renglon(string Cantidad, string Descripcion, string PrecioUnitario, string Alicuota, string Monto);
 
@@ -77,17 +78,20 @@ public sealed record ComprobanteNoFiscal(
 
         var datos = new List<(string, string)>
         {
-            ("N° de control", Valor(v.NumeroControl)),
             ("Fecha y hora", v.FechaHoraTexto),
             ("Caja", Valor(v.CajaCodigo)),
             ("N° interno", v.Numero)
         };
+        if (!v.EsOrdenEntrega)
+            datos.Insert(0, ("N° de control", Valor(v.NumeroControl)));
         if (v.EnContingencia)
             datos.Add(("Emisión", "En formato de contingencia"));
         if (TextosDeVenta.DocumentoAfectado(v) is { Length: > 0 } afectado)
             datos.Add(("Documento afectado", afectado));
         if (!string.IsNullOrWhiteSpace(v.Concepto))
             datos.Add(("Concepto", v.Concepto));
+        if (!string.IsNullOrWhiteSpace(v.MotivoCortesia))
+            datos.Add(("Motivo de cortesía", v.MotivoCortesia));
         if (v.TasaCambioUsada > 0)
             datos.Add(("Tasa de cambio", $"Bs. {v.TasaCambioUsada:N2} por US$"));
 
@@ -103,9 +107,9 @@ public sealed record ComprobanteNoFiscal(
         var renglones = v.Lineas.Select(l => new Renglon(
             l.CantidadTexto,
             (string.IsNullOrWhiteSpace(l.Codigo) ? l.Descripcion : $"{l.Descripcion} ({l.Codigo})")
-                + (l.DescuentoBs > 0 ? $" (desc. Bs. {l.DescuentoBs:N2})" : ""),
-            l.PrecioUnitarioTexto,
-            l.AlicuotaTexto,
+                + (l.EsCortesia ? " · Cortesía" : l.DescuentoBs > 0 ? $" (desc. Bs. {l.DescuentoBs:N2})" : ""),
+            l.EsCortesia ? 0m.ToString("N2") : l.PrecioUnitarioTexto,
+            v.EsOrdenEntrega ? string.Empty : l.AlicuotaTexto,
             l.MontoTexto)).ToList();
 
         var pagos = v.Pagos.Select(p => (
@@ -118,7 +122,7 @@ public sealed record ComprobanteNoFiscal(
             : $"Este documento no tiene validez fiscal. El documento fiscal es el emitido por {emisorNombre} con el N° {v.NumeroFiscal}" +
               (string.IsNullOrWhiteSpace(v.NumeroControl) ? "." : $" y el n° de control {v.NumeroControl}.");
         var pie = new List<string> { emitidoPor };
-        if (!emisorEsFiscal)
+        if (!v.EsOrdenEntrega && !emisorEsFiscal)
             pie.Add("SIN VALOR FISCAL: emitido con el simulador del emisor fiscal.");
         pie.Add($"Impreso el {(ahora ?? DateTime.Now):dd/MM/yyyy HH:mm}.");
 
@@ -128,7 +132,7 @@ public sealed record ComprobanteNoFiscal(
             organizacion.DireccionFiscal,
             organizacion.Telefono,
             titulo,
-            TextoBanda,
+            v.EsOrdenEntrega ? "ORDEN DE ENTREGA · Sin valor fiscal" : TextoBanda,
             datos,
             cliente,
             renglones,
@@ -137,7 +141,10 @@ public sealed record ComprobanteNoFiscal(
             v.TotalUsd > 0 ? $"Referencia: US$ {v.TotalUsd:N2}" : string.Empty,
             pagos,
             pie,
-            NombreDeArchivo(v));
+            NombreDeArchivo(v))
+        {
+            MuestraAlicuota = !v.EsOrdenEntrega
+        };
     }
 
     /// <summary>"Factura-F00000012.pdf", "NC-NC00000003.pdf"; sin caracteres que Windows no acepte.</summary>
@@ -148,6 +155,7 @@ public sealed record ComprobanteNoFiscal(
         {
             TipoDocumentoVenta.NotaCredito => "NC",
             TipoDocumentoVenta.NotaDebito => "ND",
+            TipoDocumentoVenta.OrdenEntrega => "OrdenEntrega",
             _ => "Factura"
         };
         var nombre = $"{prefijo}-{numero}.pdf";

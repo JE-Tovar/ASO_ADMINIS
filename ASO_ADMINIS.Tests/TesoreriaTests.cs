@@ -1,5 +1,6 @@
 using ASO_ADMINIS.Desktop.Models;
 using ASO_ADMINIS.Desktop.Services;
+using ASO_ADMINIS.Desktop.ViewModels;
 
 namespace ASO_ADMINIS.Tests;
 
@@ -23,6 +24,41 @@ public sealed class TesoreriaTests
         _cuenta = _cuentas.Add(new CuentaBancaria { Nombre = "Banco Bs", Moneda = "Bs" });
         _banco = new BancoService(_movimientos, _cuentas, sesion);
         _tesoreria = new TesoreriaService(_turnos, _ventas, _cobros, _entregas, _ingresos, _movimientos, _banco, sesion, _asignaciones);
+    }
+
+    [Fact]
+    public void Banco_divide_los_pagos_del_turno_por_cuenta_y_respeta_el_destino_anterior()
+    {
+        var otraCuenta = _cuentas.Add(new CuentaBancaria { Moneda = "Bs", Nombre = "Otro banco" });
+        var divisas = _cuentas.Add(new CuentaBancaria { Moneda = "USD", Nombre = "Banco USD" });
+        var turno = TurnoCerrado(0m);
+        Factura(1, MetodoPago.Debito, 100m, conCuenta: false, turnoId: turno.Id);
+        Factura(2, MetodoPago.Credito, 120m, conCuenta: false, turnoId: turno.Id);
+        Factura(3, MetodoPago.Debito, 50m, turnoId: turno.Id);
+
+        var fondos = _tesoreria.FondosPendientes();
+        var editor = new IngresoTesoreriaEditorViewModel(fondos.Single(f => f.OrigenId == 2), fondos, _banco.CuentasActivas());
+        Assert.Null(editor.Cuenta);
+        Assert.DoesNotContain(editor.Cuentas, c => c.Id == divisas.Id);
+        Assert.Empty(editor.Aplicaciones());
+        editor.Cuenta = editor.Cuentas.Single(c => c.Id == otraCuenta.Id);
+        Assert.DoesNotContain(editor.Filas, f => f.Fondo.OrigenId == 3);
+        editor.Filas.Single(f => f.Fondo.OrigenId == 2).Incluida = true;
+        editor.Referencia = "LIQ-02";
+        var segundo = _tesoreria.RegistrarIngreso(TipoIngresoTesoreria.LiquidacionPunto, editor.Datos, 5m, editor.Aplicaciones());
+        Assert.Equal(115m, segundo.Monto);
+        Assert.Equal("LIQ-02", segundo.Referencia);
+        Assert.Equal(115m, _banco.SaldoDeLibro(otraCuenta.Id));
+        Assert.Equal(150m, _tesoreria.FondosPendientes().Sum(f => f.Monto));
+
+        var legado = Aplicacion(OrigenFondos.PagoFactura, 3, 50m);
+        Assert.Throws<InvalidOperationException>(() => _tesoreria.RegistrarIngreso(TipoIngresoTesoreria.LiquidacionPunto,
+            Datos("OTRA") with { CuentaId = otraCuenta.Id }, 0m, [legado]));
+        var primero = _tesoreria.RegistrarIngreso(TipoIngresoTesoreria.LiquidacionPunto, Datos("LIQ-01"), 10m,
+            [Aplicacion(OrigenFondos.PagoFactura, 1, 100m), legado]);
+        Assert.Equal(140m, primero.Monto);
+        Assert.Equal(140m, _banco.SaldoDeLibro(_cuenta.Id));
+        Assert.Empty(_tesoreria.FondosPendientes());
     }
 
     [Fact]

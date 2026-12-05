@@ -202,6 +202,8 @@ public sealed class CierreViewModel : PantallaViewModelBase
         var r = _servicio.ResumenDiario(Dia ?? DateTime.Today, VeTodasLasCajas ? null : Caja);
 
         DocumentosTexto = $"{r.Facturas} facturas · {r.NotasCredito} notas de crédito · {r.NotasDebito} notas de débito";
+        if (r.OrdenesEntrega > 0)
+            DocumentosTexto += $" · {r.OrdenesEntrega} órdenes de entrega";
 
         Resumen.Clear();
         foreach (var fila in FilasDe(r.Exento, r.BaseGeneral, r.IvaGeneral, r.BaseReducida, r.IvaReducida,

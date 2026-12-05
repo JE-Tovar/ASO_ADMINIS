@@ -44,6 +44,7 @@
                                      Command="{Binding CambiarFiltroCommand}">
               <ComboBoxItem Content="Todos" />
               <ComboBoxItem Content="Facturas" />
+              <ComboBoxItem Content="Órdenes de entrega" />
               <ComboBoxItem Content="Notas de crédito" />
               <ComboBoxItem Content="Notas de débito" />
               <ComboBoxItem Content="Por transmitir" />
@@ -56,7 +57,7 @@
                      Foreground="{DynamicResource TextSecondaryBrush}" />
 
           <WrapPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,12,0,0">
-            <Button Content="Emitir factura" Style="{StaticResource PrimaryButtonStyle}"
+            <Button Content="Nueva venta" Style="{StaticResource PrimaryButtonStyle}"
                     Command="{Binding AgregarCommand}" />
             <Button Content="Nota de crédito" Style="{StaticResource SecondaryButtonStyle}"
                     ToolTip="Devolución total o parcial de la factura seleccionada"
@@ -91,6 +92,7 @@
                     SelectedItem="{Binding SelectedItem}">
             <DataGrid.Columns>
               <controls:ColumnaTexto Header="Tipo" Binding="{Binding TipoCorto}" Width="6*" MinWidth="44" />
+              <controls:ColumnaTexto Header="N° interno" Binding="{Binding Numero}" Width="11*" MinWidth="105" />
               <controls:ColumnaTexto Header="N° fiscal" Binding="{Binding NumeroFiscalTexto}" Width="11*" MinWidth="90" />
               <controls:ColumnaTexto Header="Control" Binding="{Binding NumeroControl}" Width="11*" MinWidth="86" />
               <controls:ColumnaTexto Header="Fecha" Binding="{Binding FechaHoraTexto}" Width="13*" MinWidth="124" />

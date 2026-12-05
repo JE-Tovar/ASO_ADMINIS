@@ -43,6 +43,7 @@ public sealed class VentaDetalleViewModel(Venta venta) : DetalleViewModelBase<Ve
     public override bool AbreMaximizado => true;
 
     public bool TienePagos => Documento.Pagos.Count > 0;
+    public string TextoImprimirComprobante => Documento.EsOrdenEntrega ? "Imprimir orden" : "Imprimir comprobante";
 
     public string ClienteIdentificacion => Services.TextosDeVenta.ClienteIdentificacion(Documento);
 
@@ -94,6 +95,11 @@ public sealed class VentaDetalleViewModel(Venta venta) : DetalleViewModelBase<Ve
         {
             var organizacion = Services.Ambito.Actual
                 ?? throw new InvalidOperationException("No hay una organización activa.");
+            if (Documento.EsOrdenEntrega)
+            {
+                accion(Services.ComprobanteNoFiscal.De(Documento, organizacion, string.Empty, false));
+                return;
+            }
             var emisor = Configuration.DataSourceFactory.CrearEmisorFiscal();
             accion(Services.ComprobanteNoFiscal.De(Documento, organizacion, emisor.Nombre, emisor.EsFiscal));
         }

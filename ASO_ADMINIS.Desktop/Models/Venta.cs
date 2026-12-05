@@ -19,12 +19,13 @@ public enum EstadoVenta
     PendienteTransmitir
 }
 
-/// <summary>Tipo de documento fiscal. Se persiste como ORDINAL: miembros nuevos al final.</summary>
+/// <summary>Tipo de documento de venta. Se persiste como ORDINAL: miembros nuevos al final.</summary>
 public enum TipoDocumentoVenta
 {
     Factura,
     NotaCredito,
-    NotaDebito
+    NotaDebito,
+    OrdenEntrega
 }
 
 /// <summary>Cómo se cobró. Se persiste como ORDINAL: miembros nuevos al final.</summary>
@@ -121,7 +122,12 @@ public class Venta : IEntidad<int>, IDeOrganizacion
     public int? DescuentoAprobadoPorId { get; set; }
     public string DescuentoAprobadoPor { get; set; } = string.Empty;
     public DateTime? DescuentoAprobadoFecha { get; set; }
-    internal ASO_ADMINIS.Desktop.Services.AprobacionDescuento? AprobacionDescuento { get; set; }
+    public string MotivoCortesia { get; set; } = string.Empty;
+    public DateTime? CreditoAutorizadoFecha { get; set; }
+    public DateTime? CortesiaAutorizadaFecha { get; set; }
+    internal Guid BorradorId { get; } = Guid.NewGuid();
+    internal Dictionary<ASO_ADMINIS.Desktop.Services.AccionProtegidaVenta, ASO_ADMINIS.Desktop.Services.AprobacionVenta> Aprobaciones { get; private set; } = [];
+    public bool EsCortesiaCompleta => Lineas.Count > 0 && Lineas.All(l => l.EsCortesia);
     public decimal DescuentoTotalBs => Lineas.Sum(l => l.DescuentoBs);
 
     public string TasaBcvTexto => TasaCambioUsada > 0 ? TasaCambioUsada.ToString("N4") : "—";
@@ -217,11 +223,15 @@ public class Venta : IEntidad<int>, IDeOrganizacion
     public bool EsConsumidorFinal => string.IsNullOrWhiteSpace(ClienteRif);
 
     public string TipoTexto => TextoDe(Tipo);
+    public bool EsOrdenEntrega => Tipo == TipoDocumentoVenta.OrdenEntrega;
+    public bool EsVentaComercial => Tipo is TipoDocumentoVenta.Factura or TipoDocumentoVenta.OrdenEntrega;
+    public string NumeroComercial => EsOrdenEntrega ? Numero : NumeroFiscalTexto;
 
     public static string TextoDe(TipoDocumentoVenta tipo) => tipo switch
     {
         TipoDocumentoVenta.NotaCredito => "Nota de crédito",
         TipoDocumentoVenta.NotaDebito => "Nota de débito",
+        TipoDocumentoVenta.OrdenEntrega => "Orden de entrega",
         _ => "Factura"
     };
 
@@ -229,6 +239,7 @@ public class Venta : IEntidad<int>, IDeOrganizacion
     {
         TipoDocumentoVenta.NotaCredito => "NC",
         TipoDocumentoVenta.NotaDebito => "ND",
+        TipoDocumentoVenta.OrdenEntrega => "ODE",
         _ => "FAC"
     };
 
@@ -252,7 +263,7 @@ public class Venta : IEntidad<int>, IDeOrganizacion
 
     public string MetodoPagoTexto => Pagos.Count switch
     {
-        0 => Tipo == TipoDocumentoVenta.Factura ? "No indicado" : "—",
+        0 => EsVentaComercial ? "No indicado" : "—",
         1 => TextoDe(Pagos[0].Metodo),
         _ => "Mixto: " + string.Join(" + ", Pagos.Select(p => TextoDe(p.Metodo)))
     };
@@ -286,6 +297,7 @@ public class Venta : IEntidad<int>, IDeOrganizacion
         var copia = (Venta)MemberwiseClone();
         copia.Lineas = Lineas.Select(l => l.Clonar()).ToList();
         copia.Pagos = Pagos.Select(p => p.Clonar()).ToList();
+        copia.Aprobaciones = new(Aprobaciones);
         return copia;
     }
 }
@@ -297,6 +309,7 @@ public class Venta : IEntidad<int>, IDeOrganizacion
 /// </summary>
 public class VentaLinea
 {
+    public bool EsCortesia { get; set; }
     public int? ArticuloId { get; set; }
 
     /// <summary>
@@ -331,7 +344,7 @@ public class VentaLinea
     public decimal DescuentoPorcentaje { get; set; }
     public decimal DescuentoBs { get; set; }
     public int? RenglonFactura { get; set; }
-    public string DescuentoTexto => DescuentoBs > 0 ? DescuentoBs.ToString("N2") : string.Empty;
+    public string DescuentoTexto => EsCortesia ? "Cortesía" : DescuentoBs > 0 ? DescuentoBs.ToString("N2") : string.Empty;
 
     public decimal Iva { get; set; }
 

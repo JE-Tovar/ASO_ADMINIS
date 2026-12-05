@@ -127,6 +127,7 @@ public class Articulo : IEntidad<int>, IDeOrganizacion, IConVersion
     public decimal? UltimoCostoUnitarioUsd { get; set; }
     public byte[]? FotoPendiente { get; set; }
     public bool CambiarFoto { get; set; }
+    public bool TieneFoto { get; set; }
 
     public string UltimoCostoUnitarioUsdTexto => UltimoCostoUnitarioUsd?.ToString("N4") ?? "—";
 

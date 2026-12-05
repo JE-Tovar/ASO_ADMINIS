@@ -69,9 +69,8 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
                                       clientes: _servicioClientes,
                                       rangos: DataSourceFactory.CrearRangosContingencia(),
                                       cuentasPorCobrar: cuentasPorCobrar,
-                                      auth: DataSourceFactory.CrearAuth(), usuarios: DataSourceFactory.CrearUsuarios(),
                                       reglas: new SqlReglaDescuentoPagoDataSource(),
-                                      cuentasBancarias: DataSourceFactory.CrearCuentasBancarias());
+                                      leerOrganizacion: DataSourceFactory.CrearOrganizaciones().GetById);
 
         _tasaCambio = new TasaCambioService(
             DataSourceFactory.CrearTasasCambio(), DataSourceFactory.CrearProveedorTasaCambio());
@@ -139,9 +138,11 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
         {
             var hoy = DateTime.Today;
             var delMes = Items.Where(v => EsDeCajaVisible(v) && v.Vigente && !v.EsHistorico
-                                          && v.Fecha.Year == hoy.Year && v.Fecha.Month == hoy.Month);
+                                          && v.Fecha.Year == hoy.Year && v.Fecha.Month == hoy.Month).ToList();
+            var ordenes = delMes.Count(v => v.EsOrdenEntrega);
+            var textoOrdenes = ordenes > 0 ? $" · {ordenes} órdenes de entrega" : string.Empty;
             return $"Este mes: Bs. {delMes.Sum(v => v.Signo * v.Total):N2} " +
-                   $"({delMes.Count(v => v.Tipo == TipoDocumentoVenta.Factura)} facturas)";
+                   $"({delMes.Count(v => v.Tipo == TipoDocumentoVenta.Factura)} facturas{textoOrdenes})";
         }
     }
 
@@ -172,6 +173,7 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
     protected override bool PasaFiltroExtra(Venta item) => EsDeCajaVisible(item) && _filtro switch
     {
         "Facturas" => item.Tipo == TipoDocumentoVenta.Factura && !item.EsHistorico,
+        "Órdenes de entrega" => item.EsOrdenEntrega,
         "Notas de crédito" => item.Tipo == TipoDocumentoVenta.NotaCredito,
         "Notas de débito" => item.Tipo == TipoDocumentoVenta.NotaDebito,
         "Por transmitir" => item.Estado == EstadoVenta.PendienteTransmitir,
@@ -193,18 +195,23 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
     /// </summary>
     protected override CrudEditorViewModelBase<Venta> CrearEditor(Venta item) =>
         new VentaEditorViewModel(item, _inventario.ParaVender(), _servicioClientes,
-                                 _servicio, _tasaCambio.Actual()?.Valor, FormatoEtiqueta.Vigente());
+                                 _servicio, _tasaCambio.Actual()?.Valor, FormatoEtiqueta.Vigente(), _dialogos);
 
-    /// <summary>Emitir factura: por el servicio, que habla con el emisor y descuenta el almacén.</summary>
     protected override void Agregar()
     {
         if (!_servicio.PuedeFacturar(out var error))
         {
-            _dialogos.Informar("No se puede facturar todavía", error!);
+            _dialogos.Informar("No se puede registrar la venta todavía", error!);
             return;
         }
 
-        var editor = (VentaEditorViewModel)CrearEditor(CrearNuevo());
+        var seleccion = new TipoVentaEditorViewModel();
+        if (!_dialogos.MostrarEditor(seleccion))
+            return;
+
+        var nuevo = CrearNuevo();
+        nuevo.Tipo = seleccion.Tipo;
+        var editor = (VentaEditorViewModel)CrearEditor(nuevo);
         if (!_dialogos.MostrarEditor(editor))
             return;
 
@@ -213,18 +220,28 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
 
         try
         {
-            var emitida = _servicio.EmitirFactura(borrador, usuario);
+            var emitida = borrador.EsOrdenEntrega
+                ? _servicio.RegistrarOrdenEntrega(borrador, usuario)
+                : _servicio.EmitirFactura(borrador, usuario);
             SeleccionarTrasRecargar(emitida.Id);
             Recargar();
         }
-        catch (InvalidOperationException ex) when (ex.InnerException is EmisorFiscalException
+        catch (InvalidOperationException ex) when (!borrador.EsOrdenEntrega && ex.InnerException is EmisorFiscalException
                                                    && _sesionActual.Puede(Permisos.Ventas.Contingencia))
         {
             OfrecerContingencia(borrador, ex.Message);
         }
         catch (InvalidOperationException ex)
         {
-            _dialogos.Informar("No se pudo emitir la factura", ex.Message);
+            _dialogos.Informar(borrador.EsOrdenEntrega
+                ? "No se pudo registrar la orden de entrega" : "No se pudo emitir la factura", ex.Message);
+        }
+        catch (Exception ex) when (borrador.EsOrdenEntrega &&
+            ex is Microsoft.EntityFrameworkCore.DbUpdateException or Microsoft.Data.SqlClient.SqlException)
+        {
+            Registro.Error(ex, "Error al guardar la orden de entrega");
+            _dialogos.Informar("No se pudo registrar la orden de entrega",
+                "Ocurrió un error al guardar la venta. Vuelva a consultar el registro antes de reintentar.");
         }
     }
 

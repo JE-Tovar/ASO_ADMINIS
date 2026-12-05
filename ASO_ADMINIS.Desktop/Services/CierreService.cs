@@ -54,7 +54,7 @@ public sealed class CierreService(IVentaDataSource ventas,
         // Los documentos que entran en este Z: los de la caja que aún no tenían Z, ya
         // transmitidos (un documento en contingencia todavía no está en la máquina).
         var incluidos = ventas.GetAll()
-            .Where(v => v.CajaCodigo == caja && v.NumeroZ is null && !v.EsHistorico
+            .Where(v => v.CajaCodigo == caja && v.NumeroZ is null && !v.EsHistorico && !v.EsOrdenEntrega
                         && v.Estado == EstadoVenta.Registrada)
             .ToList();
 
@@ -124,6 +124,8 @@ public sealed record ResumenDiario(
     decimal Total,
     IReadOnlyList<(string Metodo, decimal MontoBs, decimal MontoDivisa)> PorMetodo)
 {
+    public int OrdenesEntrega { get; init; }
+
     public static ResumenDiario De(DateTime dia, IReadOnlyList<Venta> docs)
     {
         decimal S(Func<Venta, decimal> f) => docs.Sum(v => v.Signo * f(v));
@@ -145,6 +147,9 @@ public sealed record ResumenDiario(
             S(v => v.BaseAdicional), S(v => v.IvaAdicional),
             S(v => v.Igtf),
             S(v => v.Total),
-            porMetodo);
+            porMetodo)
+        {
+            OrdenesEntrega = docs.Count(v => v.EsOrdenEntrega)
+        };
     }
 }

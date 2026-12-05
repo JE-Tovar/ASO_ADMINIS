@@ -50,7 +50,7 @@
       </UniformGrid>
       <controls:Dato Etiqueta="Contingencia" Valor="{Binding TransmisionTexto}" />
       <WrapPanel Margin="0,8,0,0">
-        <Button Content="Imprimir comprobante" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,0"
+        <Button Content="{Binding TextoImprimirComprobante}" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,0"
                 ToolTip="Copia NO FISCAL en hoja carta, para entregar al cliente"
                 Command="{Binding ImprimirComprobanteCommand}" />
         <Button Content="Guardar PDF" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0"
@@ -62,6 +62,7 @@
                 Command="{Binding AbrirDocumentoCommand}" />
       </WrapPanel>
       <controls:Dato Etiqueta="Concepto" Valor="{Binding Documento.Concepto}" />
+      <controls:Dato Etiqueta="Motivo de cortesía" Valor="{Binding Documento.MotivoCortesia}" />
       <controls:Dato Etiqueta="Anulación" Valor="{Binding AnulacionTexto}" />
 
       <TextBlock Text="Renglones" Style="{StaticResource CardTitleStyle}" Margin="0,20,0,8" />
@@ -75,8 +76,8 @@
           <controls:ColumnaTexto Header="Descripción" Binding="{Binding Descripcion}" Width="34*" MinWidth="180" />
           <controls:ColumnaNumero Header="Cantidad" Binding="{Binding CantidadTexto}" Width="12*" MinWidth="90" />
           <controls:ColumnaNumero Header="Precio Bs" Binding="{Binding PrecioUnitarioTexto}" Width="12*" MinWidth="90" />
-          <controls:ColumnaTexto Header="IVA" Binding="{Binding AlicuotaTexto}" Width="7*" MinWidth="56" />
-          <controls:ColumnaNumero Header="Desc. Bs" Binding="{Binding DescuentoTexto}" Width="10*" MinWidth="80" />
+          <controls:ColumnaTexto x:Name="ColumnaIva" Header="IVA" Binding="{Binding AlicuotaTexto}" Width="7*" MinWidth="56" />
+          <controls:ColumnaTexto Header="Ajuste" Binding="{Binding DescuentoTexto}" Width="10*" MinWidth="80" />
           <controls:ColumnaNumero Header="Monto Bs" Binding="{Binding MontoTexto}" Width="12*" MinWidth="96" />
         </DataGrid.Columns>
       </DataGrid>

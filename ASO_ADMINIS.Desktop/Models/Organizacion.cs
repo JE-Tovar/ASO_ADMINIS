@@ -25,6 +25,8 @@ public class Organizacion : IEntidad<int>, IConVersion
     /// Importante en cajas compartidas: un cajero que se va no deja su sesión abierta al siguiente.
     /// </summary>
     public int MinutosInactividad { get; set; } = Services.PoliticaSeguridad.MinutosInactividadPorDefecto;
+    public string ClaveVentasHash { get; set; } = string.Empty;
+    public string ClaveVentasSalt { get; set; } = string.Empty;
 
     // ---- Datos fiscales del emisor: figuran en cada documento fiscal ----
 

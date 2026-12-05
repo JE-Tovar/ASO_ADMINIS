@@ -39,7 +39,7 @@ public sealed class OperacionesVentaService(
         var movimientos = cashea.GetAll().ToLookup(m => m.FacturaId);
         var notas = documentos.Where(v => v.Tipo == TipoDocumentoVenta.NotaCredito && v.DocumentoAfectadoId.HasValue)
             .ToLookup(v => v.DocumentoAfectadoId!.Value);
-        return documentos.Where(v => v.Tipo == TipoDocumentoVenta.Factura && Financiado(v) > 0m)
+        return documentos.Where(v => v.EsVentaComercial && Financiado(v) > 0m)
             .OrderByDescending(v => v.Fecha)
             .Select(v =>
             {
@@ -53,7 +53,7 @@ public sealed class OperacionesVentaService(
     public IReadOnlyList<Venta> NotasCashea(int facturaId)
     {
         Exigir(PuedeConciliar);
-        var factura = Factura(facturaId);
+        var factura = VentaComercial(facturaId);
         var notas = Notas(facturaId);
         var ajustes = cashea.GetAll().Where(m => m.FacturaId == facturaId).ToList();
         return notas.Where(n => ParteCashea(factura, n, notas) >
@@ -74,9 +74,9 @@ public sealed class OperacionesVentaService(
         Exigir(PuedeConciliar);
         UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () =>
         {
-            var factura = Factura(facturaId);
+            var factura = VentaComercial(facturaId);
             if (Financiado(factura) <= 0m)
-                throw new InvalidOperationException("La factura no contiene un pago Cashea.");
+                throw new InvalidOperationException("La venta no contiene un pago Cashea.");
             ValidarFecha(fecha, factura.Fecha);
             referencia = referencia.Trim();
             if (referencia.Length is 0 or > 60)
@@ -84,7 +84,7 @@ public sealed class OperacionesVentaService(
             monto = Positivo(monto);
             var movimientos = cashea.GetAll().Where(m => m.FacturaId == facturaId).ToList();
             if (movimientos.Any(m => m.Referencia.Equals(referencia, StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException("Ya se registró esta referencia para la factura.");
+                throw new InvalidOperationException("Ya se registró esta referencia para la venta.");
 
             var pendiente = PendienteCashea(factura, movimientos);
             var movimiento = new MovimientoCashea
@@ -220,12 +220,13 @@ public sealed class OperacionesVentaService(
     private int UsuarioId() => sesion.UsuarioActual?.Id
         ?? throw new InvalidOperationException("No hay sesión activa.");
 
-    private Venta Factura(int id) => ventas.GetById(id) is { Tipo: TipoDocumentoVenta.Factura, Vigente: true, EsHistorico: false } factura
-        ? factura : throw new InvalidOperationException("La factura no está vigente o no existe.");
+    private Venta VentaComercial(int id) => ventas.GetById(id) is { EsVentaComercial: true, Vigente: true, EsHistorico: false } venta
+        ? venta : throw new InvalidOperationException("La venta no está vigente o no existe.");
 
     private (Venta Nota, Venta Factura) Documentos(int id) =>
-        ventas.GetById(id) is { Tipo: TipoDocumentoVenta.NotaCredito, Vigente: true, DocumentoAfectadoId: { } factura } nota
-            ? (nota, Factura(factura)) : throw new InvalidOperationException("Seleccione una nota de crédito vigente.");
+        ventas.GetById(id) is { Tipo: TipoDocumentoVenta.NotaCredito, Vigente: true, DocumentoAfectadoId: { } idFactura } nota
+        && ventas.GetById(idFactura) is { Tipo: TipoDocumentoVenta.Factura, Vigente: true, EsHistorico: false } factura
+            ? (nota, factura) : throw new InvalidOperationException("Seleccione una nota de crédito vigente sobre una factura.");
 
     private IReadOnlyList<Venta> Notas(int facturaId) => ventas.GetAll().Where(v => v.Vigente &&
         v.Tipo == TipoDocumentoVenta.NotaCredito && v.DocumentoAfectadoId == facturaId).ToList();

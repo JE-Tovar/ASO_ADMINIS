@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:controls="clr-namespace:ASO_ADMINIS.Desktop.Controls"
+             xmlns:servicios="clr-namespace:ASO_ADMINIS.Desktop.Services"
              mc:Ignorable="d"
              d:DesignHeight="700" d:DesignWidth="1100">
 
@@ -27,6 +28,14 @@
                     ItemsSource="{Binding Meses}" SelectedIndex="{Binding MesIndice}" />
           <ComboBox Width="190" Style="{StaticResource FormComboBoxStyle}" Margin="0,0,16,0"
                     ItemsSource="{Binding Quincenas}" SelectedItem="{Binding Quincena}" />
+          <ComboBox x:Name="SelectorModo" Width="180" Style="{StaticResource FormComboBoxStyle}" Margin="0,0,8,0"
+                    AutomationProperties.Name="Modo del libro"
+                    SelectedValue="{Binding Modo}" SelectedValuePath="Tag">
+            <ComboBoxItem Content="Fiscal (con factura)" Tag="{x:Static servicios:ModoLibroVentas.Fiscal}" />
+            <ComboBoxItem Content="General" Tag="{x:Static servicios:ModoLibroVentas.General}" />
+          </ComboBox>
+          <Button Content="Imprimir" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0"
+                  Command="{Binding ImprimirCommand}" />
           <Button Content="Exportar a CSV" Style="{StaticResource PrimaryButtonStyle}" Margin="0"
                   Command="{Binding ExportarCommand}" />
         </WrapPanel>
@@ -45,6 +54,7 @@
           <DataGrid.Columns>
             <controls:ColumnaNumero Header="N° Op." Binding="{Binding Operacion}" Width="56" />
             <controls:ColumnaTexto Header="Fecha" Binding="{Binding FechaTexto}" Width="96" />
+            <controls:ColumnaTexto x:Name="ColumnaInterno" Header="N° interno" Binding="{Binding NumeroInterno}" Width="116" />
             <controls:ColumnaTexto Header="RIF / C.I." Binding="{Binding RifCliente}" Width="110" />
             <controls:ColumnaTexto Header="Nombre o razón social" Binding="{Binding NombreCliente}" Width="220" />
             <controls:ColumnaTexto Header="Tipo" Binding="{Binding TipoDocumento}" Width="48" />
@@ -74,7 +84,7 @@
 
         <controls:EmptyState Icono="{x:Static controls:Iconos.Reportes}"
                              Titulo="Sin operaciones en el período"
-                             Detalle="El libro se llena con las facturas y notas emitidas en Ventas · Registro."
+                             Detalle="No hay documentos para el período y modo seleccionados."
                              Visibility="{Binding HasItems, ElementName=TablaLibro, Converter={StaticResource SinItemsAVis}}" />
       </Grid>
     </Border>

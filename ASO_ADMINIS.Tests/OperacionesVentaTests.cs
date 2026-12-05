@@ -24,6 +24,22 @@ public sealed class OperacionesVentaTests
         _montaje.Ventas.EmitirNotaCredito(factura, [(factura.Lineas[0], cantidad)], "Devolución", 1);
 
     [Fact]
+    public void Una_orden_con_cashea_puede_liquidar_su_saldo()
+    {
+        var borrador = Escenario.Borrador();
+        borrador.Pagos[0].MontoBs = 100m;
+        borrador.Pagos.Add(new VentaPago { Metodo = MetodoPago.Cashea, MontoBs = 300m, Referencia = "CAS-ODE" });
+        var orden = _montaje.Ventas.RegistrarOrdenEntrega(borrador, 1);
+        var cuenta = _montaje.CuentasBancariasFuente.Add(new CuentaBancaria { Nombre = "Banco", Moneda = "Bs" });
+
+        Assert.Equal(orden.Numero, Assert.Single(_servicio.SaldosCashea()).Factura.NumeroComercial);
+        _servicio.RegistrarCashea(orden.Id, null, DateTime.Today, "LIQ-ODE", 300m, 10m, cuenta.Id);
+
+        Assert.Equal(290m, Assert.Single(_montaje.MovimientosBancoFuente.GetAll()).Monto);
+        Assert.Equal(0m, Assert.Single(_servicio.SaldosCashea()).Pendiente);
+    }
+
+    [Fact]
     public void Cashea_registra_neto_y_reparte_el_ajuste_entre_pendiente_y_compensado()
     {
         var borrador = Escenario.Borrador();
@@ -75,6 +91,7 @@ public sealed class OperacionesVentaTests
         borrador.CondicionPago = CondicionVenta.Credito;
         borrador.FechaVencimientoCredito = DateTime.Today.AddDays(10);
         borrador.Pagos[0].MontoBs = 150m;
+        Escenario.AutorizarCredito(_montaje.Ventas, borrador);
         var factura = _montaje.Ventas.EmitirFactura(borrador, 1);
         var nota = Nota(factura);
         Assert.Equal(150m, _servicio.DisponibleReembolso(nota.Id));

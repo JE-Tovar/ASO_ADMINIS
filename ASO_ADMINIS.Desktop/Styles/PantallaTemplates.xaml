@@ -21,7 +21,7 @@
       <DataGrid Grid.Row="2" Style="{StaticResource DataGridStyle}" ItemsSource="{Binding Saldos}"
                 SelectedItem="{Binding Seleccionado}" IsReadOnly="True" AutoGenerateColumns="False">
         <DataGrid.Columns>
-          <controls:ColumnaTexto Header="Factura" Binding="{Binding Factura.NumeroFiscalTexto}" Width="*" />
+          <controls:ColumnaTexto Header="Documento" Binding="{Binding Factura.NumeroComercial}" Width="*" />
           <controls:ColumnaTexto Header="Fecha" Binding="{Binding Factura.FechaTexto}" Width="*" />
           <controls:ColumnaTexto Header="Cliente" Binding="{Binding Factura.ClienteTexto}" Width="2*" />
           <controls:ColumnaNumero Header="Financiado (Bs)" Binding="{Binding Financiado, StringFormat=N2}" Width="*" />

@@ -77,13 +77,16 @@ public static class ComprobanteImpreso
         d.Blocks.Add(cabecera);
 
         // Renglones.
-        var renglones = Tabla(1.3, 4.5, 1.4, 0.8, 1.6);
+        var renglones = c.MuestraAlicuota ? Tabla(1.3, 4.5, 1.4, 0.8, 1.6) : Tabla(1.3, 5.3, 1.4, 1.6);
         renglones.Margin = new Thickness(0, 14, 0, 0);
         renglones.FontSize = 11;
         var encabezado = new TableRow { Background = Gris, FontWeight = FontWeights.Bold };
         foreach (var (t, a) in new[] { ("Cantidad", TextAlignment.Left), ("Descripción", TextAlignment.Left),
-                                       ("Precio Bs", TextAlignment.Right), ("Alíc.", TextAlignment.Center), ("Monto Bs", TextAlignment.Right) })
+                                       ("Precio Bs", TextAlignment.Right) })
             encabezado.Cells.Add(Celda(t, a, borde: true));
+        if (c.MuestraAlicuota)
+            encabezado.Cells.Add(Celda("Alíc.", TextAlignment.Center, borde: true));
+        encabezado.Cells.Add(Celda("Monto Bs", TextAlignment.Right, borde: true));
         renglones.RowGroups[0].Rows.Add(encabezado);
         foreach (var r in c.Renglones)
         {
@@ -91,7 +94,8 @@ public static class ComprobanteImpreso
             f.Cells.Add(Celda(r.Cantidad, TextAlignment.Left, borde: true));
             f.Cells.Add(Celda(r.Descripcion, TextAlignment.Left, borde: true));
             f.Cells.Add(Celda(r.PrecioUnitario, TextAlignment.Right, borde: true));
-            f.Cells.Add(Celda(r.Alicuota, TextAlignment.Center, borde: true));
+            if (c.MuestraAlicuota)
+                f.Cells.Add(Celda(r.Alicuota, TextAlignment.Center, borde: true));
             f.Cells.Add(Celda(r.Monto, TextAlignment.Right, borde: true));
             renglones.RowGroups[0].Rows.Add(f);
         }

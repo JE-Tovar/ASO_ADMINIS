@@ -45,7 +45,7 @@ public class CajasYTurnosTests
 
         // No es efectivo: no entra al arqueo.
         var conPagoMovil = Escenario.Borrador();
-        conPagoMovil.Pagos = [new VentaPago { Metodo = MetodoPago.PagoMovil, MontoBs = 400m }];
+        conPagoMovil.Pagos = [new VentaPago { Metodo = MetodoPago.PagoMovil, MontoBs = 400m, Referencia = "PM-01" }];
         m.Ventas.EmitirFactura(conPagoMovil, usuarioId: 1);
 
         // De otro turno: tampoco.

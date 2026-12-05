@@ -56,7 +56,7 @@ public sealed class CasheaViewModel : PantallaViewModelBase
         try
         {
             var editor = new OperacionVentaEditorViewModel(
-                ajuste ? OperacionVenta.AjusteCashea : OperacionVenta.Liquidacion, saldo.Factura.NumeroFiscal,
+                ajuste ? OperacionVenta.AjusteCashea : OperacionVenta.Liquidacion, saldo.Factura.NumeroComercial,
                 saldo.Pendiente, _servicio.CuentasActivas(),
                 ajuste ? _servicio.NotasCashea(saldo.Factura.Id) : null,
                 ajuste ? _servicio.AjustePendiente : null);

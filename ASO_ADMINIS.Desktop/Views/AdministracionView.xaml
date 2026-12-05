@@ -91,6 +91,18 @@
           <Button Content="Actualizar" Style="{StaticResource SecondaryButtonStyle}"
                   HorizontalAlignment="Left" Margin="0"
                   Command="{Binding ActualizarTasaCommand}" />
+          <StackPanel Visibility="{Binding PuedeConfigurarClaveVentas, Converter={StaticResource BoolToVis}}">
+            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,20,0,16" />
+            <TextBlock Text="Clave maestra de ventas" Style="{StaticResource CardTitleStyle}" />
+            <controls:FormField Etiqueta="Clave nueva">
+              <PasswordBox x:Name="ClaveVentasNueva" Style="{StaticResource FormPasswordBoxStyle}" />
+            </controls:FormField>
+            <controls:FormField Etiqueta="Confirmar clave">
+              <PasswordBox x:Name="ClaveVentasConfirmacion" Style="{StaticResource FormPasswordBoxStyle}" />
+            </controls:FormField>
+            <Button Content="Guardar clave maestra" Style="{StaticResource SecondaryButtonStyle}"
+                    HorizontalAlignment="Left" Click="GuardarClaveVentas_Click" />
+          </StackPanel>
         </StackPanel>
       </Border>
 

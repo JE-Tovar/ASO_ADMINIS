@@ -176,6 +176,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
 
           <TextBlock Grid.Row="0" Margin="16,12,16,8" Text="Artículos y servicios" Style="{StaticResource EncabezadoTarjeta}" />
@@ -231,16 +232,9 @@
               <!-- De solo lectura: el precio es el del catálogo (lo vuelve a fijar VentasService). -->
               <controls:ColumnaNumero Header="Precio US$" Binding="{Binding PrecioUnitario}" Width="10*" MinWidth="84" />
 
-              <controls:ColumnaTexto Header="IVA" Binding="{Binding AlicuotaTexto}" Width="6*" MinWidth="48" />
+              <controls:ColumnaTexto x:Name="ColumnaIva" Header="IVA" Binding="{Binding AlicuotaTexto}" Width="6*" MinWidth="48" />
 
-              <DataGridTemplateColumn Header="Desc. %" Width="76">
-                <DataGridTemplateColumn.CellTemplate>
-                  <DataTemplate>
-                    <TextBox Style="{StaticResource LineaTextBoxStyle}" TextAlignment="Right"
-                             Text="{Binding Descuento, UpdateSourceTrigger=PropertyChanged}" />
-                  </DataTemplate>
-                </DataGridTemplateColumn.CellTemplate>
-              </DataGridTemplateColumn>
+              <controls:ColumnaTexto Header="Ajuste" Binding="{Binding AjusteTexto}" Width="76" />
 
               <controls:ColumnaNumero Header="Monto Bs" Binding="{Binding MontoTexto}" Width="12*" MinWidth="100">
                 <controls:ColumnaNumero.ElementStyle>
@@ -264,6 +258,18 @@
               </DataGridTemplateColumn>
             </DataGrid.Columns>
           </DataGrid>
+          <WrapPanel Grid.Row="3" Margin="12,8">
+            <Button Content="Crédito y cortesías" Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding CreditoYCortesiasCommand}" />
+            <Button Style="{StaticResource SecondaryButtonStyle}" Command="{Binding HabilitarCasheaCommand}">
+              <StackPanel Orientation="Horizontal">
+                <Image Source="/Assets/Logo/cashea.jpg" Width="20" Height="20" Margin="0,0,6,0" />
+                <TextBlock Text="Cashea" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Content="Aplicar descuentos" Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding AplicarDescuentosCommand}" />
+          </WrapPanel>
         </Grid>
       </Border>
     </Grid>
@@ -276,23 +282,9 @@
         <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
           <StackPanel>
             <TextBlock Text="Condición de la venta" Style="{StaticResource EncabezadoTarjeta}" Margin="0,0,0,8" />
-            <ComboBox Style="{StaticResource FormComboBoxStyle}"
-                      ItemsSource="{Binding Condiciones}" DisplayMemberPath="Texto"
-                      SelectedItem="{Binding CondicionSeleccionada}" />
+            <TextBlock Text="{Binding CondicionTexto}" />
             <StackPanel Margin="0,12,0,0" Visibility="{Binding EsCredito, Converter={StaticResource BoolToVis}}">
-              <UniformGrid Columns="2">
-                <controls:FormField Etiqueta="Número de cuotas" Margin="0,0,8,0">
-                  <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="3"
-                           Text="{Binding NumeroCuotas, UpdateSourceTrigger=PropertyChanged}" />
-                </controls:FormField>
-                <controls:FormField Etiqueta="Frecuencia">
-                  <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Frecuencias}"
-                            DisplayMemberPath="Texto" SelectedItem="{Binding Frecuencia}" />
-                </controls:FormField>
-              </UniformGrid>
-              <controls:FormField Etiqueta="Fecha de la primera cuota">
-                <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding FechaVencimiento}" />
-              </controls:FormField>
+              <TextBlock Text="{Binding FechaVencimiento, StringFormat='Primera cuota {0:dd/MM/yyyy}'}" />
               <TextBlock Text="{Binding PlanCuotasTexto}" TextWrapping="Wrap" />
               <TextBlock Text="{Binding ExposicionCreditoTexto}" TextWrapping="Wrap" />
             </StackPanel>
@@ -317,28 +309,12 @@
           </StackPanel>
         </Border>
 
-        <Expander Header="Descuentos manuales" Margin="0,0,0,16">
-          <StackPanel Margin="0,8,0,0">
-            <controls:FormField Etiqueta="Descuento general (%)">
-              <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding DescuentoGeneral, UpdateSourceTrigger=PropertyChanged}" />
-            </controls:FormField>
-            <controls:FormField Etiqueta="Usuario administrador">
-              <TextBox x:Name="UsuarioDescuento" Style="{StaticResource FormTextBoxStyle}" />
-            </controls:FormField>
-            <controls:FormField Etiqueta="Contraseña del administrador">
-              <PasswordBox x:Name="ClaveDescuento" Style="{StaticResource FormPasswordBoxStyle}" />
-            </controls:FormField>
-            <Button Content="Autorizar descuentos" Click="AutorizarDescuentos_Click"
-                    Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left" />
-            <TextBlock Text="{Binding EstadoDescuento}" TextWrapping="Wrap" Margin="0,8,0,0" />
-          </StackPanel>
-        </Expander>
-
         <!-- Desglose fiscal -->
         <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
           <StackPanel>
             <TextBlock Text="Desglose" Style="{StaticResource EncabezadoTarjeta}" Margin="0,0,0,8" />
 
+            <StackPanel Visibility="{Binding EsFactura, Converter={StaticResource BoolToVis}}">
             <DockPanel Margin="0,0,0,4" Visibility="{Binding HayExento, Converter={StaticResource BoolToVis}}">
               <TextBlock Text="Exento (E)" Style="{StaticResource DesgloseEtiqueta}" />
               <TextBlock Text="{Binding ExentoTexto}" Style="{StaticResource DesgloseMonto}" />
@@ -370,6 +346,7 @@
                        Visibility="{Binding HayIgtf, Converter={StaticResource BoolToVis}}" />
 
             <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,8" />
+            </StackPanel>
 
             <DockPanel>
               <TextBlock Text="Pagado" Style="{StaticResource DesgloseEtiqueta}" />
@@ -380,7 +357,7 @@
         </Border>
 
         <!-- Pagos: una mini-tarjeta por pago (la grilla de cinco columnas no cabía en el panel). -->
-        <Border Style="{StaticResource SectionCardStyle}">
+        <Border Style="{StaticResource SectionCardStyle}" Visibility="{Binding MuestraPagos, Converter={StaticResource BoolToVis}}">
           <StackPanel>
             <TextBlock Text="{Binding TituloPagos}" Style="{StaticResource EncabezadoTarjeta}" Margin="0,0,0,8" />
 
@@ -405,35 +382,23 @@
                                 CommandParameter="{Binding}" />
                       </Grid>
 
-                      <Grid Margin="0,8,0,0">
-                        <Grid.ColumnDefinitions>
-                          <ColumnDefinition Width="*" />
-                          <ColumnDefinition Width="8" />
-                          <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
+                      <UniformGrid Rows="1" Margin="0,8,0,0">
+                        <StackPanel>
                           <TextBlock Text="{Binding MonedaTexto, StringFormat='Monto ({0})'}" Margin="0,0,0,2"
                                      FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMutedBrush}" />
                           <TextBox Style="{StaticResource FormTextBoxStyle}" TextAlignment="Right"
+                                   Loaded="MontoPago_AlCargar"
                                    Text="{Binding Monto, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
-                        <StackPanel Grid.Column="2">
+                        <StackPanel Margin="8,0,0,0"
+                                    Visibility="{Binding RequiereReferencia, Converter={StaticResource BoolToVis}}">
                           <TextBlock Text="Referencia" Margin="0,0,0,2"
                                      FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMutedBrush}" />
                           <TextBox Style="{StaticResource FormTextBoxStyle}"
-                                   ToolTip="N° de operación, últimos dígitos de la tarjeta…"
                                    MaxLength="60"
                                    Text="{Binding Referencia, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
-                      </Grid>
-
-                      <StackPanel Margin="0,8,0,0"
-                                  Visibility="{Binding RequiereCuenta, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Text="Cuenta de destino" Margin="0,0,0,2" FontSize="{StaticResource FsCaption}"
-                                   Foreground="{DynamicResource TextMutedBrush}" />
-                        <ComboBox Style="{StaticResource FormComboBoxStyle}" DisplayMemberPath="NombreConMoneda"
-                                  ItemsSource="{Binding CuentasDisponibles}" SelectedItem="{Binding CuentaSeleccionada}" />
-                      </StackPanel>
+                      </UniformGrid>
 
                       <TextBlock Text="{Binding EquivalenteTexto}" FontSize="{StaticResource FsCaption}"
                                  Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />

@@ -1,0 +1,63 @@
+<UserControl x:Class="ASO_ADMINIS.Desktop.Views.AccionVentaEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ASO_ADMINIS.Desktop.Controls"
+             Loaded="AlCargar" Unloaded="AlDescargar">
+  <StackPanel>
+    <controls:FormField Etiqueta="Acción" Visibility="{Binding EsCreditoOCortesia, Converter={StaticResource BoolToVis}}">
+      <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Acciones}" SelectedItem="{Binding Accion}" />
+    </controls:FormField>
+    <StackPanel Visibility="{Binding EsCredito, Converter={StaticResource BoolToVis}}">
+      <controls:FormField Etiqueta="Cuotas">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Cuotas, UpdateSourceTrigger=PropertyChanged}" MaxLength="3" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Frecuencia">
+        <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Frecuencias}" SelectedItem="{Binding Frecuencia}" DisplayMemberPath="Texto" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Fecha de la primera cuota">
+        <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding PrimeraCuota}" />
+      </controls:FormField>
+    </StackPanel>
+    <StackPanel Visibility="{Binding EsCortesia, Converter={StaticResource BoolToVis}}">
+      <CheckBox Content="Cambiar este borrador a orden de entrega" IsChecked="{Binding ConvertirAOrden}"
+                Visibility="{Binding PuedeConvertir, Converter={StaticResource BoolToVis}}" />
+      <CheckBox Content="Todo el carrito de cortesía" IsChecked="{Binding Todos}" Margin="0,8,0,4" />
+      <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto">
+        <ItemsControl ItemsSource="{Binding Filas}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <CheckBox IsChecked="{Binding Cortesia}" Margin="0,4">
+                <TextBlock Text="{Binding Articulo}" TextWrapping="Wrap" />
+              </CheckBox>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <controls:FormField Etiqueta="Motivo">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Motivo, UpdateSourceTrigger=PropertyChanged}" MaxLength="300" />
+      </controls:FormField>
+    </StackPanel>
+    <StackPanel Visibility="{Binding EsDescuento, Converter={StaticResource BoolToVis}}">
+      <controls:FormField Etiqueta="Descuento general (%)">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding General, UpdateSourceTrigger=PropertyChanged}" />
+      </controls:FormField>
+      <TextBlock Text="Descuento por producto (%)" Style="{StaticResource FormLabelStyle}" />
+      <ScrollViewer MaxHeight="245" VerticalScrollBarVisibility="Auto">
+        <ItemsControl ItemsSource="{Binding Filas}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <DockPanel Margin="0,4" Visibility="{Binding AdmiteDescuento, Converter={StaticResource BoolToVis}}">
+                <TextBox DockPanel.Dock="Right" Width="74" Margin="8,0,0,0" Style="{StaticResource FormTextBoxStyle}"
+                         AutomationProperties.Name="{Binding Articulo}" Text="{Binding Descuento, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock Text="{Binding Articulo}" VerticalAlignment="Center" TextWrapping="Wrap" />
+              </DockPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </StackPanel>
+    <controls:FormField Etiqueta="Clave maestra de ventas" Visibility="{Binding MuestraClave, Converter={StaticResource BoolToVis}}">
+      <PasswordBox x:Name="ClaveMaestra" Style="{StaticResource FormPasswordBoxStyle}" />
+    </controls:FormField>
+  </StackPanel>
+</UserControl>

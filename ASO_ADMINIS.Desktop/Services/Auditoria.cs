@@ -23,7 +23,9 @@ public static class Auditoria
     private static readonly HashSet<string> Secretos =
     [
         nameof(Usuario.PasswordHash),
-        nameof(Usuario.PasswordSalt)
+        nameof(Usuario.PasswordSalt),
+        nameof(Organizacion.ClaveVentasHash),
+        nameof(Organizacion.ClaveVentasSalt)
     ];
 
     public const string Oculto = "(cambiada)";

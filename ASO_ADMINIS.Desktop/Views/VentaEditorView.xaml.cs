@@ -17,6 +17,12 @@ public partial class VentaEditorView : UserControl
     public VentaEditorView()
     {
         InitializeComponent();
+        System.Windows.Data.BindingOperations.SetBinding(ColumnaIva, DataGridColumn.VisibilityProperty,
+            new System.Windows.Data.Binding("DataContext.EsFactura")
+            {
+                Source = this,
+                Converter = new BooleanToVisibilityConverter()
+            });
 
         ListaClientes.SelectionChanged += (_, _) =>
         {
@@ -27,10 +33,14 @@ public partial class VentaEditorView : UserControl
 
     private VentaEditorViewModel? Vm => DataContext as VentaEditorViewModel;
 
-    private void AutorizarDescuentos_Click(object sender, RoutedEventArgs e)
+    private void MontoPago_AlCargar(object sender, RoutedEventArgs e)
     {
-        try { Vm?.AprobarDescuento(UsuarioDescuento.Text, ClaveDescuento.Password); }
-        finally { ClaveDescuento.Clear(); }
+        if (sender is TextBox { DataContext: PagoVentaEditorViewModel { EsPagoCashea: true } } caja)
+            caja.Dispatcher.BeginInvoke(() =>
+            {
+                caja.BringIntoView();
+                caja.Focus();
+            }, System.Windows.Threading.DispatcherPriority.Input);
     }
 
     private void CajaRif_PreviewKeyDown(object sender, KeyEventArgs e)

@@ -22,6 +22,16 @@ namespace ASO_ADMINIS.Desktop.Controls;
 /// </summary>
 public class ColumnaTexto : DataGridTextColumn
 {
+    public static readonly DependencyProperty MostrarTooltipCeldaProperty = DependencyProperty.RegisterAttached(
+        "MostrarTooltipCelda", typeof(bool), typeof(ColumnaTexto),
+        new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.Inherits));
+
+    public static bool GetMostrarTooltipCelda(DependencyObject elemento) =>
+        (bool)elemento.GetValue(MostrarTooltipCeldaProperty);
+
+    public static void SetMostrarTooltipCelda(DependencyObject elemento, bool valor) =>
+        elemento.SetValue(MostrarTooltipCeldaProperty, valor);
+
     protected override FrameworkElement GenerateElement(DataGridCell cell, object dataItem)
     {
         var texto = (TextBlock)base.GenerateElement(cell, dataItem);
@@ -41,6 +51,8 @@ public class ColumnaTexto : DataGridTextColumn
         // virtualización del DataGrid reutiliza el TextBlock para otras filas al desplazarse.
         texto.SetBinding(FrameworkElement.ToolTipProperty,
                          new Binding(nameof(TextBlock.Text)) { Source = texto });
+        texto.SetBinding(ToolTipService.IsEnabledProperty,
+                         new Binding { Path = new PropertyPath("(0)", MostrarTooltipCeldaProperty), Source = texto });
 
         texto.ToolTipOpening += CancelarSiCabe;
     }

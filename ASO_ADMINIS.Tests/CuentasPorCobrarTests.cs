@@ -38,7 +38,7 @@ public class CuentasPorCobrarTests
     {
         var m = Escenario.Montar(new VentasEnMemoria());
 
-        var factura = m.Ventas.EmitirFactura(Credito(), 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito()), 1);
         var cuenta = m.CuentasPorCobrar.DeLaFactura(factura.Id)!;
 
         Assert.NotNull(factura.ClienteId);
@@ -55,7 +55,7 @@ public class CuentasPorCobrarTests
     public void Credito_con_anticipo_cobra_solo_el_saldo_sin_alterar_la_factura()
     {
         var m = Escenario.Montar(new VentasEnMemoria());
-        var factura = m.Ventas.EmitirFactura(Credito(150m), 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito(150m)), 1);
         var cuenta = m.CuentasPorCobrar.DeLaFactura(factura.Id)!;
 
         var recibo = m.CuentasPorCobrar.RegistrarCobro(cuenta, CobroBs(100m), 1);
@@ -72,7 +72,7 @@ public class CuentasPorCobrarTests
     public void Abonos_parciales_y_total_cambian_estado_y_correlativo()
     {
         var m = Escenario.Montar(new VentasEnMemoria());
-        var factura = m.Ventas.EmitirFactura(Credito(), 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito()), 1);
         var cuenta = m.CuentasPorCobrar.DeLaFactura(factura.Id)!;
 
         var primero = m.CuentasPorCobrar.RegistrarCobro(cuenta, CobroBs(125m), 1);
@@ -91,7 +91,7 @@ public class CuentasPorCobrarTests
     public void Sobrepago_y_cobro_de_cuenta_ya_saldada_se_rechazan()
     {
         var m = Escenario.Montar(new VentasEnMemoria());
-        var factura = m.Ventas.EmitirFactura(Credito(), 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito()), 1);
         var cuenta = m.CuentasPorCobrar.DeLaFactura(factura.Id)!;
 
         Assert.Throws<InvalidOperationException>(() =>
@@ -104,24 +104,24 @@ public class CuentasPorCobrarTests
     }
 
     [Fact]
-    public void Credito_exige_permiso_y_vencimiento()
+    public void Credito_exige_clave_maestra_y_vencimiento()
     {
         var m = Escenario.Montar(new VentasEnMemoria());
         m.Sesion.Negados.Add(Permisos.Ventas.VenderACredito);
         Assert.Throws<InvalidOperationException>(() => m.Ventas.EmitirFactura(Credito(), 1));
         Assert.Empty(m.CuentasPorCobrarFuente.GetAll());
 
-        m.Sesion.Negados.Clear();
+        Assert.NotNull(m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito()), 1).CreditoAutorizadoFecha);
         var sinVencimiento = Credito();
         sinVencimiento.FechaVencimientoCredito = null;
-        Assert.Throws<InvalidOperationException>(() => m.Ventas.EmitirFactura(sinVencimiento, 1));
+        Assert.Throws<InvalidOperationException>(() => m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, sinVencimiento), 1));
     }
 
     [Fact]
     public void Credito_no_admite_sobrepago_en_los_pagos_iniciales()
     {
         var m = Escenario.Montar(new VentasEnMemoria());
-        Assert.Throws<InvalidOperationException>(() => m.Ventas.EmitirFactura(Credito(450m), 1));
+        Assert.Throws<InvalidOperationException>(() => m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito(450m)), 1));
         Assert.Empty(m.CuentasPorCobrarFuente.GetAll());
     }
 
@@ -129,7 +129,7 @@ public class CuentasPorCobrarTests
     public void Cobro_en_efectivo_exige_turno_actual_propio()
     {
         var m = Escenario.Montar(new VentasEnMemoria());
-        var factura = m.Ventas.EmitirFactura(Credito(), 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito()), 1);
         var cuenta = m.CuentasPorCobrar.DeLaFactura(factura.Id)!;
         m.Turnos.Cerrar(m.Turnos.TurnoAbierto()!, 0, 0, "");
 
@@ -148,7 +148,7 @@ public class CuentasPorCobrarTests
         {
             Nombre = "Banco Bs", Moneda = "Bs", Activa = true, FechaApertura = DateTime.Today.AddYears(-1)
         });
-        var factura = m.Ventas.EmitirFactura(Credito(), 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito()), 1);
         var cuenta = m.CuentasPorCobrar.DeLaFactura(factura.Id)!;
         var recibo = m.CuentasPorCobrar.RegistrarCobro(cuenta,
             CobroBs(200m, MetodoPago.Transferencia, bancaria.Id), 1);
@@ -172,7 +172,7 @@ public class CuentasPorCobrarTests
     public void No_se_anula_un_recibo_conciliado_o_de_turno_cerrado()
     {
         var m = Escenario.Montar(new VentasEnMemoria());
-        var factura = m.Ventas.EmitirFactura(Credito(), 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito()), 1);
         var cuenta = m.CuentasPorCobrar.DeLaFactura(factura.Id)!;
         var recibo = m.CuentasPorCobrar.RegistrarCobro(cuenta, CobroBs(100m), 1);
         m.Turnos.Cerrar(m.Turnos.TurnoAbierto()!, 100m, 0, "");
@@ -187,7 +187,7 @@ public class CuentasPorCobrarTests
     {
         var m = Escenario.Montar(new VentasEnMemoria());
         m.OrganizacionActual.ContribuyenteEspecial = true;
-        var factura = m.Ventas.EmitirFactura(Credito(), 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito()), 1);
         var cuenta = m.CuentasPorCobrar.DeLaFactura(factura.Id)!;
 
         var ex = Assert.Throws<InvalidOperationException>(() => m.CuentasPorCobrar.RegistrarCobro(cuenta,
@@ -201,7 +201,7 @@ public class CuentasPorCobrarTests
     public void Cobro_en_divisa_convierte_a_bs_y_conserva_el_monto_recibido()
     {
         var m = Escenario.Montar(new VentasEnMemoria());
-        var factura = m.Ventas.EmitirFactura(Credito(), 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito()), 1);
         var cuenta = m.CuentasPorCobrar.DeLaFactura(factura.Id)!;
 
         var recibo = m.CuentasPorCobrar.RegistrarCobro(cuenta,
@@ -218,7 +218,7 @@ public class CuentasPorCobrarTests
     public void Cobro_en_divisa_redondeado_cierra_saldo_sin_sobrepago()
     {
         var m = Escenario.Montar(new VentasEnMemoria());
-        var factura = m.Ventas.EmitirFactura(Credito(), 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito()), 1);
         var cuenta = m.CuentasPorCobrar.DeLaFactura(factura.Id)!;
         m.TasasFuente.GetAll().Single().Valor = 36.58m;
         var editor = new ASO_ADMINIS.Desktop.ViewModels.CobroClienteEditorViewModel(cuenta, m.CuentasPorCobrar)
@@ -240,7 +240,7 @@ public class CuentasPorCobrarTests
     public void Nota_de_credito_posterior_al_cobro_total_deja_saldo_a_favor()
     {
         var m = Escenario.Montar(new VentasEnMemoria());
-        var factura = m.Ventas.EmitirFactura(Credito(), 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito()), 1);
         var cuenta = m.CuentasPorCobrar.DeLaFactura(factura.Id)!;
         m.CuentasPorCobrar.RegistrarCobro(cuenta, CobroBs(400m), 1);
 
@@ -257,7 +257,7 @@ public class CuentasPorCobrarTests
     public void Nota_de_debito_aumenta_la_deuda()
     {
         var m = Escenario.Montar(new VentasEnMemoria());
-        var factura = m.Ventas.EmitirFactura(Credito(), 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito()), 1);
         var cuenta = m.CuentasPorCobrar.DeLaFactura(factura.Id)!;
 
         m.Ventas.EmitirNotaDebito(factura, [("Cargo administrativo", 50m, TipoAlicuota.Exento)], "Acordado", 1);
@@ -274,7 +274,7 @@ public class CuentasPorCobrarTests
         var borrador = Credito();
         borrador.ClienteRif = "J-00002961-0";
         borrador.Lineas = [Escenario.Renglon(Escenario.AceiteId, "L", 2m)];
-        var factura = m.Ventas.EmitirFactura(borrador, 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, borrador), 1);
         var fuente = new RetencionesEnMemoria();
         var retenciones = new RetencionesService(fuente, m.Sesion, m.CuentasPorCobrar);
 
@@ -292,7 +292,7 @@ public class CuentasPorCobrarTests
     public void Fallo_al_guardar_movimiento_revierte_recibo_y_saldo()
     {
         var m = Escenario.Montar(new VentasEnMemoria());
-        var factura = m.Ventas.EmitirFactura(Credito(), 1);
+        var factura = m.Ventas.EmitirFactura(Escenario.AutorizarCredito(m.Ventas, Credito()), 1);
         var cuenta = m.CuentasPorCobrar.DeLaFactura(factura.Id)!;
         m.MovimientosCxcFuente.Fallar = true;
         using var unidad = UnidadDeTrabajo.Usar(new TransaccionEnMemoria(

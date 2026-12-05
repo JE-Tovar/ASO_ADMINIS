@@ -111,6 +111,33 @@ public class ComprobanteTests
     public void El_documento_para_imprimir_se_arma_y_pagina()
     {
         var c = De(FacturaConIgtf());
+        Assert.Equal(1, PaginasImpresas(() => ComprobanteImpreso.Documento(c)));
+    }
+
+    [Fact]
+    public void El_libro_impreso_pagina_y_usa_los_numeros_internos_del_modo_general()
+    {
+        var fecha = new DateTime(2026, 12, 5);
+        var libro = new LibroVentas(fecha, fecha, [.. Enumerable.Range(1, 60).Select(i => new FilaLibroVentas
+        {
+            Operacion = i, Fecha = fecha, NumeroInterno = $"VTA-{i:D6}", TipoDocumento = "FAC", TotalConIva = 116m
+        })]);
+
+        Assert.True(PaginasImpresas(() => Documento(libro, contieneInterno: false)) > 1);
+        Assert.True(PaginasImpresas(() => Documento(libro with { Modo = ModoLibroVentas.General }, contieneInterno: true)) > 1);
+
+        static FlowDocument Documento(LibroVentas libro, bool contieneInterno)
+        {
+            var doc = LibroVentasImpreso.Documento(libro, Escenario.Organizacion(), 816, 1056);
+            var texto = new TextRange(doc.ContentStart, doc.ContentEnd).Text;
+            Assert.Equal(contieneInterno, texto.Contains("VTA-000060", StringComparison.Ordinal));
+            Assert.Contains("Totales del período", texto);
+            return doc;
+        }
+    }
+
+    private static int PaginasImpresas(Func<FlowDocument> crear)
+    {
         int? paginas = null;
         Exception? error = null;
 
@@ -119,7 +146,7 @@ public class ComprobanteTests
         {
             try
             {
-                var documento = ComprobanteImpreso.Documento(c);
+                var documento = crear();
                 var paginador = ((IDocumentPaginatorSource)documento).DocumentPaginator;
                 paginador.ComputePageCount();
                 paginas = paginador.PageCount;
@@ -134,7 +161,7 @@ public class ComprobanteTests
         hilo.Join();
 
         Assert.Null(error);
-        Assert.Equal(1, paginas);
+        return paginas!.Value;
     }
 
     private static int Paginas(Venta v)

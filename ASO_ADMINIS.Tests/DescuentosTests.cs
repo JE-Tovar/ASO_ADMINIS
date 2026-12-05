@@ -29,26 +29,20 @@ public class DescuentosTests
     [Fact]
     public void Emision_revalida_aprobacion_y_la_nota_revierte_importe_neto()
     {
-        var usuarios = new UsuariosEnMemoria();
-        var (hash, salt) = Passwords.Crear("Clave2026");
-        var admin = usuarios.Add(new Usuario
-        {
-            NombreUsuario = "admin", NombreCompleto = "Administrador", OrganizacionId = 1,
-            Activo = true, Rol = Rol.AdministradorOrganizacion, PasswordHash = hash, PasswordSalt = salt
-        });
-        var montaje = Escenario.Montar(new VentasEnMemoria(), usuarios: usuarios);
+        var montaje = Escenario.Montar(new VentasEnMemoria());
         var venta = Escenario.Borrador();
         venta.DescuentoGeneralPorcentaje = 10;
         venta.Pagos[0].MontoBs = 360m;
         Assert.Throws<InvalidOperationException>(() => montaje.Ventas.EmitirFactura(venta, 1));
 
-        venta.AprobacionDescuento = montaje.Ventas.AutorizarDescuento(venta, "admin", "Clave2026");
+        venta.Aprobaciones[AccionProtegidaVenta.Descuento] =
+            montaje.Ventas.AutorizarAccion(venta, AccionProtegidaVenta.Descuento, Escenario.ClaveMaestra);
         venta.Lineas[0].Cantidad = 2m;
         Assert.Throws<InvalidOperationException>(() => montaje.Ventas.EmitirFactura(venta, 1));
         venta.Lineas[0].Cantidad = 1m;
         var factura = montaje.Ventas.EmitirFactura(venta, 1);
         Assert.Equal(360m, factura.Total);
-        Assert.Equal(admin.Id, factura.DescuentoAprobadoPorId);
+        Assert.Equal(montaje.Sesion.UsuarioActual!.Id, factura.DescuentoAprobadoPorId);
         Assert.Equal(40m, factura.DescuentoTotalBs);
 
         var primera = montaje.Ventas.EmitirNotaCredito(factura, [(factura.Lineas[0], 0.333m)], "Devolución parcial", 1);

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows.Input;
+using System.Windows.Media.Imaging;
 using ASO_ADMINIS.Desktop.Configuration;
 using ASO_ADMINIS.Desktop.Models;
 using ASO_ADMINIS.Desktop.Navigation;
@@ -122,6 +123,9 @@ public sealed class AlmacenViewModel : PantallaCrudViewModel<Articulo, int>
 
     public ICommand VerFichaCommand { get; }
 
+    internal BitmapSource? CargarVistaPrevia(Articulo articulo) =>
+        articulo.TieneFoto ? FotoArticuloEditor.Cargar(_articulos.LeerFoto(articulo.Id)) : null;
+
     /// <summary>
     /// Relee el catálogo y le vuelve a pegar la existencia encima. El refresco va después de
     /// rellenar y no antes: el filtro "bajo mínimo" depende justamente de ese número.
@@ -141,10 +145,12 @@ public sealed class AlmacenViewModel : PantallaCrudViewModel<Articulo, int>
         _servicio.RellenarExistencias(Items);
 
         var costos = _servicio.UltimosCostosUnitariosUsd();
+        var idsConFoto = _articulos.IdsConFoto();
         var tasa = _tasaCambio.Actual()?.Valor ?? 0m;
         foreach (var articulo in Items)
         {
             articulo.UltimoCostoUnitarioUsd = costos.TryGetValue(articulo.Id, out var costo) ? costo : null;
+            articulo.TieneFoto = idsConFoto.Contains(articulo.Id);
             articulo.PrecioVentaBs = tasa > 0 ? articulo.PrecioVenta * tasa : 0m;
         }
     }

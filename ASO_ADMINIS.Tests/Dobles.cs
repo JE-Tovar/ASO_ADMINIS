@@ -284,6 +284,19 @@ internal sealed class EmisorDePrueba : IEmisorFiscal
 
 internal static class Escenario
 {
+    public const string ClaveMaestra = "Venta2026";
+    private static readonly (string Hash, string Salt) ClaveDePrueba = Passwords.Crear(ClaveMaestra);
+
+    public static void ConfigurarClave(Organizacion organizacion) =>
+        (organizacion.ClaveVentasHash, organizacion.ClaveVentasSalt) = ClaveDePrueba;
+
+    public static Venta AutorizarCredito(VentasService servicio, Venta borrador)
+    {
+        borrador.Aprobaciones[AccionProtegidaVenta.Credito] =
+            servicio.AutorizarAccion(borrador, AccionProtegidaVenta.Credito, ClaveMaestra);
+        return borrador;
+    }
+
     public static Organizacion Organizacion() => new()
     {
         Id = 1,
@@ -322,7 +335,7 @@ internal static class Escenario
     /// en false, la caja queda sin turno.
     /// </summary>
     public static Montaje Montar(VentasEnMemoria ventas, bool abrirTurno = true, IEmisorFiscal? emisor = null,
-        IUsuarioDataSource? usuarios = null, ICrudDataSource<ReglaDescuentoPago, int>? reglas = null,
+        ICrudDataSource<ReglaDescuentoPago, int>? reglas = null,
         ICrudDataSource<AplicacionSaldoCliente, int>? aplicaciones = null)
     {
         var articulos = new ArticulosEnMemoria();
@@ -346,6 +359,7 @@ internal static class Escenario
         });
 
         var org = Organizacion();
+        ConfigurarClave(org);
         var sesion = new SesionTotal();
         sesion.UsuarioActual!.OrganizacionId = org.Id;
         var fuenteClientes = new ClientesEnMemoria();
@@ -379,7 +393,7 @@ internal static class Escenario
                                          clientes: clientes,
                                          rangos: rangos,
                                          cuentasPorCobrar: cuentasPorCobrar,
-                                         auth: usuarios is null ? null : new AuthService(usuarios), usuarios: usuarios, reglas: reglas);
+                                         reglas: reglas);
         return new Montaje(servicio, articulos, salidas, entradas, fuenteClientes, clientes, sesion,
                            fuenteTurnos, turnos, fuenteCuentas, fuenteCobros, fuenteMovimientosCxc,
                            fuenteCuentasBancarias, fuenteMovimientosBanco, fuenteTasas,

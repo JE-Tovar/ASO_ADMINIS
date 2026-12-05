@@ -1374,6 +1374,16 @@ namespace ASO_ADMINIS.Desktop.Migrations
                     b.Property<bool>("Activa")
                         .HasColumnType("bit");
 
+                    b.Property<string>("ClaveVentasHash")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("ClaveVentasSalt")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
                     b.Property<string>("Codigo")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -2324,8 +2334,14 @@ namespace ASO_ADMINIS.Desktop.Migrations
                     b.Property<int>("CondicionPago")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("CortesiaAutorizadaFecha")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("CreadoPorId")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("CreditoAutorizadoFecha")
+                        .HasColumnType("datetime2");
 
                     b.Property<DateTime?>("DescuentoAprobadoFecha")
                         .HasColumnType("datetime2");
@@ -2410,6 +2426,11 @@ namespace ASO_ADMINIS.Desktop.Migrations
                     b.Property<string>("MotivoAnulacion")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("MotivoCortesia")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
 
                     b.Property<string>("Numero")
                         .IsRequired()
@@ -2796,6 +2817,9 @@ namespace ASO_ADMINIS.Desktop.Migrations
                             b1.Property<decimal>("DescuentoPorcentaje")
                                 .HasPrecision(5, 2)
                                 .HasColumnType("decimal(5,2)");
+
+                            b1.Property<bool>("EsCortesia")
+                                .HasColumnType("bit");
 
                             b1.Property<bool>("EsServicio")
                                 .HasColumnType("bit");

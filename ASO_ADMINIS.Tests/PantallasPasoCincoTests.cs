@@ -83,6 +83,7 @@ public sealed partial class PantallasPasoCincoTests
                 RenderizarEditor(app, ficha);
                 if (Environment.GetEnvironmentVariable("ASO_PRUEBAS_SQL") == "1")
                 {
+                    ValidarVistaPreviaAlmacen(png.ToArray());
                     RenderizarFinanzasEnLocalDb();
                     ValidarCajaBancoEnLocalDb(app);
                 }
@@ -100,6 +101,49 @@ public sealed partial class PantallasPasoCincoTests
         hilo.Start();
         hilo.Join();
         Assert.Null(error);
+    }
+
+    private static void ValidarVistaPreviaAlmacen(byte[] png)
+    {
+        var fuente = new SqlArticuloDataSource();
+        var conFoto = fuente.Add(new Articulo
+        {
+            Codigo = "00-FOTO-UI", Descripcion = "Artículo con foto", CambiarFoto = true, FotoPendiente = png
+        });
+        var sinFoto = fuente.Add(new Articulo { Codigo = "01-FOTO-UI", Descripcion = "Artículo sin foto" });
+        var modulo = ModuloCatalogo.Modulos.Single(m => m.Clave == "Inventario");
+        var vm = new AlmacenViewModel(modulo, modulo.Submodulos.Single(s => s.Clave == "Inventario.Almacen"));
+        try
+        {
+            var vista = new AlmacenView { DataContext = vm };
+            Renderizar(vista, 1440, 900);
+            var tabla = Assert.IsType<DataGrid>(vista.FindName("TablaArticulos"));
+
+            DataGridRow FilaDe(Articulo articulo)
+            {
+                var item = vm.Items.Single(a => a.Id == articulo.Id);
+                tabla.ScrollIntoView(item);
+                tabla.UpdateLayout();
+                return Assert.IsType<DataGridRow>(tabla.ItemContainerGenerator.ContainerFromItem(item));
+            }
+
+            var filaConFoto = FilaDe(conFoto);
+            var tooltip = Assert.IsType<ToolTip>(filaConFoto.ToolTip);
+            Assert.Null(Assert.IsType<Image>(tooltip.Content).Source);
+            var codigoConFoto = Elementos<TextBlock>(filaConFoto).First(t => t.Text == conFoto.Codigo);
+            Assert.False(ToolTipService.GetIsEnabled(codigoConFoto));
+            Assert.NotNull(vm.CargarVistaPrevia(Assert.IsType<Articulo>(filaConFoto.Item)));
+
+            var filaSinFoto = FilaDe(sinFoto);
+            Assert.Null(filaSinFoto.ToolTip);
+            var codigoSinFoto = Elementos<TextBlock>(filaSinFoto).First(t => t.Text == sinFoto.Codigo);
+            Assert.True(ToolTipService.GetIsEnabled(codigoSinFoto));
+            Assert.Null(vm.CargarVistaPrevia(Assert.IsType<Articulo>(filaSinFoto.Item)));
+        }
+        finally
+        {
+            vm.Desconectar();
+        }
     }
 
     private static void RenderizarFinanzasEnLocalDb()
@@ -143,12 +187,13 @@ public sealed partial class PantallasPasoCincoTests
         }
     }
 
-    private static void RenderizarEditor(Application app, CrudEditorViewModelBase editor)
+    private static FrameworkElement RenderizarEditor(Application app, CrudEditorViewModelBase editor)
     {
         var plantilla = Assert.IsType<DataTemplate>(app.FindResource(new DataTemplateKey(editor.GetType())));
         var vista = Assert.IsAssignableFrom<FrameworkElement>(plantilla.LoadContent());
         vista.DataContext = editor;
         Renderizar(vista, 640, 720);
+        return vista;
     }
 
     private static void Renderizar(FrameworkElement vista, int ancho, int alto)

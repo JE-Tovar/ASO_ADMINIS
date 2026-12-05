@@ -99,7 +99,7 @@ public sealed class ComprasBancoCreditoTests
         borrador.NumeroCuotas = 2;
         borrador.FrecuenciaCuotas = FrecuenciaCuotas.Semanal;
         borrador.Pagos[0].MontoBs = 100m;
-        var factura = montaje.Ventas.EmitirFactura(borrador, 1);
+        var factura = montaje.Ventas.EmitirFactura(Escenario.AutorizarCredito(montaje.Ventas, borrador), 1);
         var servicio = montaje.CuentasPorCobrar;
         var cuenta = servicio.DeLaFactura(factura.Id)!;
         Assert.Equal(DateTime.Today.AddDays(17), factura.FechaVencimientoCredito);

@@ -149,16 +149,16 @@ public sealed class TesoreriaService(
                 entrega.Moneda, null, string.Empty, entrega.MontoEntregado, turno.Id, turno.CajaCodigo);
         }
 
-        var facturas = ventas.GetAll().Where(v => v.Vigente && !v.EsHistorico && v.Tipo == TipoDocumentoVenta.Factura)
+        var ventasComerciales = ventas.GetAll().Where(v => v.Vigente && !v.EsHistorico && v.EsVentaComercial)
             .ToDictionary(v => v.Id);
-        foreach (var factura in facturas.Values)
+        foreach (var factura in ventasComerciales.Values)
         {
             foreach (var pago in factura.Pagos.Where(p => p.Id > 0 && EsPagoBancario(p.Metodo)))
             {
                 var turno = TurnoDe(OrigenFondos.PagoFactura, pago.Id, factura.TurnoId);
                 yield return new FondoPendiente(OrigenFondos.PagoFactura, pago.Id,
                     EsPagoPunto(pago.Metodo) ? TipoIngresoTesoreria.LiquidacionPunto : TipoIngresoTesoreria.AbonoDirecto,
-                    factura.Fecha, $"Factura {factura.NumeroFiscalTexto}", pago.MetodoTexto,
+                    factura.Fecha, $"{factura.TipoTexto} {factura.NumeroComercial}", pago.MetodoTexto,
                     MonedaDe(pago.Metodo), pago.CuentaBancariaId, pago.Referencia,
                     pago.EsDivisa ? pago.MontoDivisa : pago.MontoBs, turno?.Id, turno?.CajaCodigo ?? factura.CajaCodigo,
                     factura.CajaId);
@@ -171,10 +171,14 @@ public sealed class TesoreriaService(
             var turno = TurnoDe(OrigenFondos.ReciboCliente, recibo.Id, recibo.TurnoId);
             yield return new FondoPendiente(OrigenFondos.ReciboCliente, recibo.Id, TipoIngresoTesoreria.LiquidacionPunto,
                 recibo.Fecha, $"Recibo {recibo.Numero}",
-                $"{recibo.MetodoTexto} · Factura {facturas.GetValueOrDefault(recibo.VentaId)?.NumeroFiscalTexto ?? recibo.VentaId.ToString()}", MonedaGasto.Bs,
+                $"{recibo.MetodoTexto} · {DocumentoDelCobro(recibo.VentaId)}", MonedaGasto.Bs,
                 recibo.CuentaBancariaId, recibo.Referencia, recibo.MontoBs, turno?.Id, turno?.CajaCodigo ?? string.Empty,
                 recibo.CajaId);
         }
+
+        string DocumentoDelCobro(int ventaId) => ventasComerciales.TryGetValue(ventaId, out var venta)
+            ? $"{venta.TipoTexto} {venta.NumeroComercial}"
+            : $"Factura {ventaId}";
     }
 
     private IEnumerable<AplicacionIngresoTesoreria> AplicacionesVigentes(IEnumerable<MovimientoBanco> asientos)
@@ -252,8 +256,8 @@ public sealed class TesoreriaService(
         var idsEntregas = ingreso.Aplicaciones.Where(a => a.Origen == OrigenFondos.EntregaTurno).Select(a => a.OrigenId).ToHashSet();
         var entregasAplicadas = idsEntregas.Count == 0 ? [] : entregas.GetAll().Where(e => idsEntregas.Contains(e.Id)).ToArray();
         var entregasPorId = entregasAplicadas.ToDictionary(e => e.Id);
-        var facturasDeTurno = entregasAplicadas.Length == 0 ? [] : ventas.GetAll().Where(v =>
-            v.TurnoId is not null && v.Tipo == TipoDocumentoVenta.Factura && v.Vigente).ToArray();
+        var ventasDeTurno = entregasAplicadas.Length == 0 ? [] : ventas.GetAll().Where(v =>
+            v.TurnoId is not null && v.EsVentaComercial && v.Vigente).ToArray();
         var lineas = ingreso.Aplicaciones.Select(a =>
         {
             var fuente = fuentes.GetValueOrDefault((a.Origen, a.OrigenId));
@@ -264,8 +268,8 @@ public sealed class TesoreriaService(
                 return linea;
 
             var metodo = entrega.Moneda == MonedaGasto.Bs ? MetodoPago.EfectivoBs : MetodoPago.EfectivoDivisa;
-            var documentos = facturasDeTurno.Where(v => v.TurnoId == entrega.TurnoId && v.Pagos.Any(p => p.Metodo == metodo))
-                .Select(v => $"Factura {v.NumeroFiscalTexto}")
+            var documentos = ventasDeTurno.Where(v => v.TurnoId == entrega.TurnoId && v.Pagos.Any(p => p.Metodo == metodo))
+                .Select(v => $"{v.TipoTexto} {v.NumeroComercial}")
                 .Concat(cobros.GetByTurno(entrega.TurnoId).Where(c => c.Vigente && c.Metodo == metodo)
                     .Select(c => $"Recibo {c.Numero}"));
             var detalle = string.Join(", ", documentos);

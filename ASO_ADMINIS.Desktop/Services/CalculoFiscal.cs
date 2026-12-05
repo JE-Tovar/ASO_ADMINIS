@@ -71,12 +71,13 @@ public static class CalculoFiscal
     }
 
     /// <summary>Completa precio en Bs, monto, porcentaje e IVA de un renglón.</summary>
-    public static void CalcularLinea(VentaLinea linea, Organizacion organizacion, decimal tasa, bool precioEnUsd = true)
+    public static void CalcularLinea(VentaLinea linea, Organizacion organizacion, decimal tasa,
+        bool precioEnUsd = true, bool aplicaIva = true)
     {
         if (precioEnUsd)
             linea.PrecioUnitario = Redondear(linea.PrecioUnitarioUsd * tasa);
 
-        linea.PorcentajeIva = Alicuotas.Porcentaje(linea.Alicuota, organizacion);
+        linea.PorcentajeIva = aplicaIva ? Alicuotas.Porcentaje(linea.Alicuota, organizacion) : 0m;
         linea.Monto = Redondear(linea.Cantidad * linea.PrecioUnitario);
         linea.Iva = Redondear(linea.Monto * linea.PorcentajeIva / 100m);
     }
@@ -88,11 +89,12 @@ public static class CalculoFiscal
     /// </summary>
     public static void Totalizar(Venta documento, Organizacion organizacion, bool percibeIgtf)
     {
-        decimal Base(TipoAlicuota a) => documento.Lineas.Where(l => l.Alicuota == a).Sum(l => l.Monto);
-        decimal Iva(TipoAlicuota a) => documento.Lineas.Where(l => l.Alicuota == a).Sum(l => l.Iva);
+        var esOrden = documento.EsOrdenEntrega;
+        decimal Base(TipoAlicuota a) => esOrden ? 0m : documento.Lineas.Where(l => l.Alicuota == a).Sum(l => l.Monto);
+        decimal Iva(TipoAlicuota a) => esOrden ? 0m : documento.Lineas.Where(l => l.Alicuota == a).Sum(l => l.Iva);
         decimal Porcentaje(TipoAlicuota a) =>
-            documento.Lineas.FirstOrDefault(l => l.Alicuota == a)?.PorcentajeIva
-            ?? Alicuotas.Porcentaje(a, organizacion);
+            esOrden ? 0m : documento.Lineas.FirstOrDefault(l => l.Alicuota == a)?.PorcentajeIva
+                ?? Alicuotas.Porcentaje(a, organizacion);
 
         documento.MontoExento = Base(TipoAlicuota.Exento);
         documento.BaseGeneral = Base(TipoAlicuota.General);
@@ -105,7 +107,10 @@ public static class CalculoFiscal
         documento.IvaAdicional = Iva(TipoAlicuota.Adicional);
         documento.PorcentajeAdicional = Porcentaje(TipoAlicuota.Adicional);
 
-        var totalConIva = documento.MontoExento + documento.BaseImponible + documento.TotalIva;
+        var totalConIva = esOrden
+            ? documento.Lineas.Sum(l => l.Monto)
+            : documento.MontoExento + documento.BaseImponible + documento.TotalIva;
+        percibeIgtf &= !esOrden;
 
         // IGTF: solo cuando la organización percibe y solo en lo pagado en divisas.
         var enDivisas = documento.Pagos.Where(p => p.EsDivisa).Sum(p => p.MontoBs);

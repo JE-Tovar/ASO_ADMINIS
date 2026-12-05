@@ -24,6 +24,7 @@ public sealed partial class PantallasPasoCincoTests
             Codigo = "PILOTO-TES", Nombre = "Piloto Caja Banco", RazonSocial = "Comercio de Prueba, C.A.",
             Rif = "J-00002961-0", DireccionFiscal = "Caracas"
         };
+        Escenario.ConfigurarClave(organizacion);
         using (var db = new AsoAdminisDbContext())
         {
             db.Organizaciones.Add(organizacion);
@@ -104,15 +105,21 @@ public sealed partial class PantallasPasoCincoTests
         dialogo.Preparar<VentaEditorViewModel>(e =>
         {
             PrepararVenta(e);
-            e.CondicionSeleccionada = e.Condiciones.Single(c => c.Valor == CondicionVenta.Credito);
-            e.FechaVencimiento = DateTime.Today.AddDays(15);
             AgregarPago(e, MetodoPago.EfectivoBs, "100");
             AgregarPago(e, MetodoPago.PagoMovil, "50", "PM-PILOTO");
-            AgregarPago(e, MetodoPago.Debito, "200", "POS-PILOTO-1");
+            AgregarPago(e, MetodoPago.Debito, "200");
+            dialogo.Preparar<AccionVentaEditorViewModel>(accion =>
+            {
+                accion.PrimeraCuota = DateTime.Today.AddDays(15);
+                accion.TomarClave = () => Escenario.ClaveMaestra;
+            });
+            e.CreditoYCortesiasCommand.Execute(null);
         });
-        Pulsar(vistaVentas, "Emitir factura");
+        Pulsar(vistaVentas, "Nueva venta");
         var factura = Assert.Single(fuentesVentas.GetAll());
         Assert.Equal(400m, factura.Total);
+        Assert.All(factura.Pagos, pago => Assert.Null(pago.CuentaBancariaId));
+        Assert.Empty(Assert.Single(factura.Pagos, pago => pago.Metodo == MetodoPago.Debito).Referencia);
         Assert.Equal(50m, servicioCobrar.DeLaFactura(factura.Id)?.SaldoBs);
         Assert.Empty(movimientos.GetByCuenta(cuenta.Id));
         SeleccionarPestana(vistaBanco, "Pendientes de ingreso");
@@ -172,20 +179,23 @@ public sealed partial class PantallasPasoCincoTests
         Assert.Equal(20m, ObtenerFondo(f => f.Tipo == TipoIngresoTesoreria.Deposito).Monto);
 
         Registrar(ObtenerFondo(f => f.Tipo == TipoIngresoTesoreria.AbonoDirecto), _ => { });
-        var pagoPunto = ObtenerFondo(f => f.Referencia == "POS-PILOTO-1");
-        var filaPunto = Assert.Single(banco.Tesoreria.FilasFondos, f => f.EsPunto);
-        Assert.Equal(2, filaPunto.Pagos.Count);
-        Assert.Equal(250m, filaPunto.Monto);
+        var pagoPunto = ObtenerFondo(f => f.Origen == OrigenFondos.PagoFactura && f.Tipo == TipoIngresoTesoreria.LiquidacionPunto);
+        var filaPunto = Assert.Single(banco.Tesoreria.FilasFondos, f => f.Pagos.Contains(pagoPunto));
+        Assert.Equal(200m, filaPunto.Monto);
+        Assert.Empty(pagoPunto.Referencia);
+        Assert.Null(pagoPunto.CuentaId);
         Assert.Contains($"Turno Nº {factura.TurnoId}", filaPunto.Documento);
         var tesoreria = DataSourceFactory.CrearTesoreria(sesion);
         Assert.Throws<InvalidOperationException>(() => tesoreria.RegistrarIngreso(
             TipoIngresoTesoreria.LiquidacionPunto, new AsientoBanco(usd.Id, DateTime.Today, "USD-INVALIDO"), 0m,
             [new AplicacionIngresoTesoreria { Origen = pagoPunto.Origen, OrigenId = pagoPunto.OrigenId, Monto = pagoPunto.Monto }]));
         Assert.Empty(movimientos.GetByCuenta(usd.Id));
-        Assert.Equal(200m, Assert.Single(tesoreria.FondosPendientes(), f => f.Referencia == pagoPunto.Referencia).Monto);
+        Assert.Contains(tesoreria.FondosPendientes(), f => f.Origen == pagoPunto.Origen && f.OrigenId == pagoPunto.OrigenId);
         Registrar(pagoPunto, e =>
         {
             Assert.DoesNotContain(e.Cuentas, c => c.Id == usd.Id);
+            Assert.All(e.Filas, fila => Assert.False(fila.Incluida));
+            Assert.Equal(2, e.Filas.Count);
             foreach (var fila in e.Filas)
                 fila.Incluida = true;
             e.Comision = "10";
@@ -218,9 +228,35 @@ public sealed partial class PantallasPasoCincoTests
         dialogo.Preparar<VentaEditorViewModel>(e =>
         {
             PrepararVenta(e);
+            Assert.False(e.EsFactura);
             AgregarPago(e, MetodoPago.Transferencia, "400", "MANUAL-PILOTO");
         });
-        Pulsar(vistaVentas, "Emitir factura");
+        dialogo.TipoVenta = TipoDocumentoVenta.OrdenEntrega;
+        Pulsar(vistaVentas, "Nueva venta");
+        var orden = Assert.Single(fuentesVentas.GetAll(), v => v.EsOrdenEntrega);
+        Assert.StartsWith("ODE-", orden.Numero);
+        Assert.Empty(orden.NumeroFiscal);
+        var tablaVentas = Assert.IsType<DataGrid>(vistaVentas.FindName("TablaVentas"));
+        var ordenEnRegistro = Assert.Single(ventas.Items, v => v.Id == orden.Id);
+        tablaVentas.ScrollIntoView(ordenEnRegistro);
+        tablaVentas.UpdateLayout();
+        var filaOrden = Assert.IsType<DataGridRow>(tablaVentas.ItemContainerGenerator.ContainerFromItem(ordenEnRegistro));
+        Assert.Contains(Elementos<TextBlock>(filaOrden), texto => texto.Text == orden.Numero);
+
+        var reportes = ModuloCatalogo.Modulos.Single(m => m.Clave == "Reportes");
+        var libro = new LibroVentasViewModel(reportes, Sub(reportes, "Reportes.LibroVentas"));
+        var vistaLibro = new LibroVentasView { DataContext = libro };
+        Renderizar(vistaLibro, 1440, 900);
+        var modo = Assert.IsType<ComboBox>(vistaLibro.FindName("SelectorModo"));
+        var tablaLibro = Assert.IsType<DataGrid>(vistaLibro.FindName("TablaLibro"));
+        var columnaInterno = Assert.Single(tablaLibro.Columns, c => Equals(c.Header, "N° interno"));
+        Assert.Equal(Visibility.Collapsed, columnaInterno.Visibility);
+        Assert.DoesNotContain(libro.Filas, f => f.NumeroInterno == orden.Numero);
+        modo.SelectedIndex = 1;
+        Assert.Equal(ModoLibroVentas.General, libro.Modo);
+        Assert.Equal(Visibility.Visible, columnaInterno.Visibility);
+        Assert.Contains(libro.Filas, f => f.NumeroInterno == orden.Numero);
+
         var manual = movimientos.Add(new MovimientoBanco
         {
             CuentaId = cuenta.Id, CuentaNombre = cuenta.Nombre, Tipo = TipoMovimientoBanco.Entrada,
@@ -228,7 +264,9 @@ public sealed partial class PantallasPasoCincoTests
             Estado = EstadoMovimientoBanco.Conciliado, FechaConciliacion = DateTime.Now, ConciliadoPorId = sesion.UsuarioActual!.Id
         });
         banco.Tesoreria.Recargar();
-        Registrar(ObtenerFondo(f => f.Referencia == manual.Referencia), e => e.VincularExistente = true);
+        var fondoOrden = ObtenerFondo(f => f.Referencia == manual.Referencia);
+        Assert.Contains(orden.Numero, fondoOrden.Documento);
+        Registrar(fondoOrden, e => e.VincularExistente = true);
         var vinculado = Assert.Single(movimientos.GetByCuenta(cuenta.Id), m => m.Referencia == manual.Referencia);
         Assert.Equal(manual.Id, vinculado.Id);
         Assert.Equal(OrigenMovimiento.IngresoTesoreria, vinculado.Origen);
@@ -265,8 +303,6 @@ public sealed partial class PantallasPasoCincoTests
             pago.MetodoSeleccionado = pago.MetodosPago.Single(m => m.Valor == metodo);
             pago.Monto = monto;
             pago.Referencia = referencia;
-            if (pago.RequiereCuenta)
-                pago.CuentaSeleccionada = pago.CuentasDisponibles.Single(c => c.Id == cuenta.Id);
         }
 
         FondoPendiente ObtenerFondo(Predicate<FondoPendiente> filtro) => Assert.Single(banco.Tesoreria.Fondos, filtro);
@@ -322,6 +358,7 @@ public sealed partial class PantallasPasoCincoTests
     {
         private Action<CrudEditorViewModelBase>? _preparar;
         private bool _aceptar;
+        public TipoDocumentoVenta TipoVenta { get; set; } = TipoDocumentoVenta.Factura;
         public string UltimoAviso { get; private set; } = string.Empty;
 
         public void Preparar<T>(Action<T> preparar, bool aceptar = true) where T : CrudEditorViewModelBase
@@ -334,6 +371,15 @@ public sealed partial class PantallasPasoCincoTests
 
         public bool MostrarEditor(CrudEditorViewModelBase editor)
         {
+            if (editor is TipoVentaEditorViewModel tipo)
+            {
+                var selector = Assert.Single(Elementos<ComboBox>(RenderizarEditor(app, tipo)));
+                Assert.Equal(TipoDocumentoVenta.Factura, selector.SelectedValue);
+                selector.SelectedValue = TipoVenta;
+                Assert.Equal(TipoVenta, tipo.Tipo);
+                return true;
+            }
+
             Assert.NotNull(_preparar);
             var preparar = _preparar;
             _preparar = null;

@@ -55,7 +55,7 @@
                   Style="{StaticResource DataGridStyle}" ItemsSource="{Binding ItemsView}"
                   SelectedItem="{Binding SelectedItem}">
           <DataGrid.Columns>
-            <controls:ColumnaTexto Header="Factura" Binding="{Binding NumeroFactura}" Width="12*" MinWidth="90" />
+            <controls:ColumnaTexto Header="Documento" Binding="{Binding NumeroFactura}" Width="12*" MinWidth="90" />
             <controls:ColumnaTexto Header="Cliente" Binding="{Binding ClienteTexto}" Width="25*" MinWidth="180" />
             <controls:ColumnaTexto Header="Emisión" Binding="{Binding EmisionTexto}" Width="10*" MinWidth="82" />
             <controls:ColumnaTexto Header="Próxima cuota" Binding="{Binding ProximoVencimientoTexto}" Width="11*" MinWidth="98" />

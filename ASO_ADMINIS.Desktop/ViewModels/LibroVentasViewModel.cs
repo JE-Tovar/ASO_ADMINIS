@@ -34,10 +34,12 @@ public sealed class LibroVentasViewModel : PantallaViewModelBase
         _quincena = PorQuincena ? (hoy.Day <= 15 ? Quincenas[0] : Quincenas[1]) : Quincenas[2];
 
         ExportarCommand = new RelayCommand(Exportar, () => _libro is { Filas.Count: > 0 });
+        ImprimirCommand = new RelayCommand(Imprimir, () => _libro is { Filas.Count: > 0 });
         Recalcular();
     }
 
     public ICommand ExportarCommand { get; }
+    public ICommand ImprimirCommand { get; }
 
     public IReadOnlyList<int> Anios { get; }
 
@@ -48,6 +50,20 @@ public sealed class LibroVentasViewModel : PantallaViewModelBase
 
     /// <summary>Contribuyente especial: declara por quincena.</summary>
     public bool PorQuincena { get; }
+
+    private ModoLibroVentas _modo;
+    public ModoLibroVentas Modo
+    {
+        get => _modo;
+        set
+        {
+            if (!SetProperty(ref _modo, value))
+                return;
+            OnPropertyChanged(nameof(EsGeneral));
+            Recalcular();
+        }
+    }
+    public bool EsGeneral => Modo == ModoLibroVentas.General;
 
     public string PeriodoAyuda => PorQuincena
         ? "Contribuyente especial: el IVA se declara por quincena."
@@ -109,7 +125,7 @@ public sealed class LibroVentasViewModel : PantallaViewModelBase
     private void Recalcular()
     {
         var (desde, hasta) = Periodo();
-        _libro = _servicio.Generar(desde, hasta);
+        _libro = _servicio.Generar(desde, hasta, Modo);
 
         Filas.Clear();
         foreach (var fila in _libro.Filas)
@@ -131,7 +147,7 @@ public sealed class LibroVentasViewModel : PantallaViewModelBase
         {
             Title = "Exportar libro de ventas",
             Filter = "CSV (separado por punto y coma)|*.csv",
-            FileName = $"LibroVentas_{_libro.Desde:yyyyMMdd}_{_libro.Hasta:yyyyMMdd}.csv"
+            FileName = $"LibroVentas{(_libro.EsGeneral ? "General" : "")}_{_libro.Desde:yyyyMMdd}_{_libro.Hasta:yyyyMMdd}.csv"
         };
 
         if (dialogo.ShowDialog() != true)
@@ -145,6 +161,21 @@ public sealed class LibroVentasViewModel : PantallaViewModelBase
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
         {
             _dialogos.Informar("No se pudo exportar", ex.Message);
+        }
+    }
+
+    private void Imprimir()
+    {
+        if (_libro is null || Ambito.Actual is not { } org)
+            return;
+        try
+        {
+            LibroVentasImpreso.Imprimir(_libro, org);
+        }
+        catch (Exception ex)
+        {
+            Registro.Error(ex, "Error al imprimir el libro de ventas");
+            _dialogos.Informar("No se pudo imprimir el libro de ventas", ex.Message);
         }
     }
 }

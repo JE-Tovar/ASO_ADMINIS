@@ -19,6 +19,7 @@ public sealed class DatosOrganizacionViewModel : ViewModelBase
     private readonly IOrganizacionDataSource _organizaciones;
     private readonly IServicioDialogo _dialogos;
     private readonly TasaCambioService _tasaCambio;
+    private readonly ISesionActual _sesion;
 
     public DatosOrganizacionViewModel(IOrganizacionDataSource organizaciones,
                                       IServicioDialogo dialogos,
@@ -28,6 +29,7 @@ public sealed class DatosOrganizacionViewModel : ViewModelBase
         _organizaciones = organizaciones;
         _dialogos = dialogos;
         _tasaCambio = tasaCambio;
+        _sesion = sesion;
 
         PuedeEditar = sesion.Puede(Permisos.Organizacion.Editar);
 
@@ -54,6 +56,32 @@ public sealed class DatosOrganizacionViewModel : ViewModelBase
     }
 
     public bool PuedeEditar { get; }
+    public bool PuedeConfigurarClaveVentas => _sesion.UsuarioActual is { Activo: true } usuario &&
+        usuario.OrganizacionId == Ambito.OrganizacionId &&
+        usuario.Rol is Rol.AdministradorOrganizacion or Rol.Desarrollador &&
+        _sesion.Puede(Permisos.Organizacion.Editar);
+
+    internal void GuardarClaveVentas(string clave, string confirmacion)
+    {
+        if (!PuedeConfigurarClaveVentas || Ambito.Actual is not { } actual)
+            throw new InvalidOperationException("Solo un administrador puede configurar la clave maestra de ventas.");
+        if (PoliticaSeguridad.ErrorPassword(clave) is { } error)
+            throw new InvalidOperationException(error);
+        if (clave != confirmacion)
+            throw new InvalidOperationException("Las claves no coinciden.");
+
+        var (hash, salt) = Passwords.Crear(clave);
+        var guardada = UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () =>
+        {
+            var organizacion = _organizaciones.GetById(actual.Id)
+                ?? throw new InvalidOperationException("No se encontró la organización activa.");
+            organizacion.ClaveVentasHash = hash;
+            organizacion.ClaveVentasSalt = salt;
+            _organizaciones.Update(organizacion);
+            return _organizaciones.GetById(actual.Id) ?? organizacion;
+        });
+        Ambito.Actualizar(guardada);
+    }
 
     public ICommand GuardarCommand { get; }
     public ICommand ActualizarTasaCommand { get; }

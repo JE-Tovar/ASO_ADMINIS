@@ -83,7 +83,7 @@ public sealed partial class CuentasPorCobrarService
     /// <summary>La invoca Ventas al guardar la factura; no vuelve a comprobar su permiso.</summary>
     public CuentaPorCobrar? CrearDesdeFactura(Venta factura, int usuarioId)
     {
-        if (factura.Tipo != TipoDocumentoVenta.Factura || factura.CondicionPago != CondicionVenta.Credito)
+        if (!factura.EsVentaComercial || factura.CondicionPago != CondicionVenta.Credito)
             return null;
         if (factura.Id == 0 || factura.ClienteId is not { } clienteId || clienteId == 0)
             throw new InvalidOperationException("La venta a crédito necesita una factura guardada y un cliente del padrón.");
@@ -124,7 +124,7 @@ public sealed partial class CuentasPorCobrarService
 
         _cuentas.Add(cuenta);
         AgregarMovimiento(cuenta.Id, TipoMovimientoCuentaPorCobrar.Apertura, saldo, factura.Fecha,
-                          $"Saldo inicial de la factura {cuenta.NumeroFactura}", usuarioId,
+                          $"Saldo inicial · {factura.TipoTexto} {cuenta.NumeroFactura}", usuarioId,
                           documentoVentaId: factura.Id, documentoOrigen: cuenta.NumeroFactura);
         return cuenta;
     }

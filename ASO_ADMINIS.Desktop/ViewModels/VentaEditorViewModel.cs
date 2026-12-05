@@ -24,21 +24,13 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     private readonly Venta _original;
     private readonly VentasService _servicio;
     private readonly decimal _tasa;
-    private readonly IReadOnlyList<CuentaBancaria> _cuentasBancarias;
-    private AprobacionDescuento? _aprobacionDescuento;
+    private readonly IServicioDialogo _dialogos;
     private string _descuentoGeneral = string.Empty;
-    private string _estadoDescuento = string.Empty;
 
     public string DescuentoGeneral
     {
         get => _descuentoGeneral;
         set { if (SetProperty(ref _descuentoGeneral, value)) Recalcular(); }
-    }
-
-    public string EstadoDescuento
-    {
-        get => _estadoDescuento;
-        private set => SetProperty(ref _estadoDescuento, value);
     }
 
     public string DescuentoTotalTexto => _calculado.DescuentoTotalBs > 0m
@@ -47,36 +39,22 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     internal static decimal LeerDescuento(string texto) =>
         string.IsNullOrWhiteSpace(texto) ? 0m : decimal.TryParse(texto, out var porcentaje) ? porcentaje : -1m;
 
-    public void AprobarDescuento(string usuario, string clave)
-    {
-        try
-        {
-            _aprobacionDescuento = _servicio.AutorizarDescuento(Construir(), usuario, clave);
-            EstadoDescuento = $"Aprobado por {_aprobacionDescuento.Nombre}";
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or SesionRechazadaException)
-        {
-            EstadoDescuento = ex.Message;
-        }
-    }
-
     public VentaEditorViewModel(Venta original,
                                 IReadOnlyList<Articulo> articulos,
                                 ClientesService clientes,
                                 VentasService servicio,
                                 decimal? tasaCambio,
-                                FormatoEtiqueta? etiquetas = null)
+                                FormatoEtiqueta? etiquetas = null,
+                                IServicioDialogo? dialogos = null)
     {
-        _original = original;
+        _original = original.Clonar();
         _servicio = servicio;
         _tasa = tasaCambio ?? 0m;
-        _cuentasBancarias = servicio.CuentasBancariasActivas();
+        _dialogos = dialogos ?? new ServicioDialogo();
 
         Articulos = articulos;
         _clientes = clientes;
-        Condiciones = servicio.PuedeVenderACredito
-            ? [new OpcionCondicion(CondicionVenta.Contado, "Contado"), new OpcionCondicion(CondicionVenta.Credito, "Crédito")]
-            : [new OpcionCondicion(CondicionVenta.Contado, "Contado")];
+        Condiciones = [new OpcionCondicion(CondicionVenta.Contado, "Contado"), new OpcionCondicion(CondicionVenta.Credito, "Crédito")];
         _condicionSeleccionada = Condiciones[0];
 
         ElegirClienteCommand = new RelayCommand<Cliente>(c => { if (c is not null) UsarCliente(c); });
@@ -94,13 +72,73 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         AgregarPagoCommand = new RelayCommand(() => Pagos.Add(NuevoPago()));
         QuitarPagoCommand = new RelayCommand<PagoVentaEditorViewModel>(p => { if (p is not null) Pagos.Remove(p); });
         CobrarRestoCommand = new RelayCommand(CobrarResto);
+        CreditoYCortesiasCommand = new RelayCommand(() => MostrarAccion(false), () => Lineas.Count > 0);
+        AplicarDescuentosCommand = new RelayCommand(() => MostrarAccion(true), () => Lineas.Count > 0 && !EsCortesiaCompleta);
+        HabilitarCasheaCommand = new RelayCommand(HabilitarCashea, () =>
+            !EsCredito && !EsCortesiaCompleta && !Pagos.Any(p => p.EsPagoCashea));
 
         Pagos.Add(NuevoPago());
         Recalcular();
     }
 
-    public override string Titulo => "Emitir factura";
-    public override string TextoAccion => "Emitir factura";
+    public ICommand CreditoYCortesiasCommand { get; }
+    public ICommand AplicarDescuentosCommand { get; }
+    public ICommand HabilitarCasheaCommand { get; }
+    public bool EsCortesiaCompleta => _calculado.EsCortesiaCompleta;
+    public bool MuestraPagos => !EsCortesiaCompleta;
+    public string CondicionTexto => EsCortesiaCompleta ? "Cortesía completa" : CondicionSeleccionada.Texto;
+
+    private void MostrarAccion(bool descuentos)
+    {
+        var editor = new AccionVentaEditorViewModel(ObtenerResultado(), _servicio, descuentos);
+        if (_dialogos.MostrarEditor(editor) && editor.Resultado is { } resultado)
+            AplicarAccion(resultado);
+    }
+
+    internal void AplicarAccion(Venta resultado)
+    {
+        var cambioTipo = _original.Tipo != resultado.Tipo;
+        _original.Tipo = resultado.Tipo;
+        _original.MotivoCortesia = resultado.MotivoCortesia;
+        _original.Aprobaciones.Clear();
+        foreach (var aprobacion in resultado.Aprobaciones)
+            _original.Aprobaciones.Add(aprobacion.Key, aprobacion.Value);
+
+        foreach (var (vm, linea) in Lineas.Where(l => l.ArticuloSeleccionado is not null).Zip(resultado.Lineas))
+        {
+            vm.EsCortesia = linea.EsCortesia;
+            vm.Descuento = linea.DescuentoPorcentaje.ToString("0.##");
+        }
+        DescuentoGeneral = resultado.DescuentoGeneralPorcentaje.ToString("0.##");
+        if (resultado.EsCortesiaCompleta)
+            Pagos.Clear();
+        if (resultado.CondicionPago == CondicionVenta.Credito)
+        {
+            if (Pagos.FirstOrDefault(p => p.EsPagoCashea && p.MontoValor <= 0m) is { } pagoVacio)
+                Pagos.Remove(pagoVacio);
+            FechaVencimiento = (resultado.FechaPrimeraCuota ?? resultado.FechaVencimientoCredito)!.Value;
+            NumeroCuotas = resultado.NumeroCuotas.ToString();
+            Frecuencia = Frecuencias.Single(f => f.Valor == resultado.FrecuenciaCuotas);
+        }
+        CondicionSeleccionada = Condiciones.Single(c => c.Valor == resultado.CondicionPago);
+        if (cambioTipo)
+        {
+            foreach (var nombre in new[] { nameof(EsFactura), nameof(Titulo), nameof(TextoAccion), nameof(EmisorTexto) })
+                OnPropertyChanged(nombre);
+        }
+        Recalcular();
+    }
+
+    private void HabilitarCashea()
+    {
+        var pago = NuevoPago();
+        pago.MetodoSeleccionado = PagoVentaEditorViewModel.Metodos.Single(m => m.Valor == MetodoPago.Cashea);
+        Pagos.Add(pago);
+    }
+
+    public bool EsFactura => !_original.EsOrdenEntrega;
+    public override string Titulo => EsFactura ? "Emitir factura" : "Registrar orden de entrega";
+    public override string TextoAccion => Titulo;
     public override double AnchoEditor => Ancho.Amplio;
 
     /// <summary>Trabajo de mostrador: abre maximizada, con los renglones a todo el alto.</summary>
@@ -112,9 +150,11 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         ? $"Tasa BCV: Bs. {_tasa:N4} por US$ · los precios son los del catálogo, en US$ sin IVA."
         : "Sin tasa de cambio registrada: no se puede facturar hasta actualizarla.";
 
-    public string EmisorTexto => _servicio.Emisor.EsFiscal
-        ? $"Se emitirá por: {_servicio.Emisor.Nombre}"
-        : $"Se emitirá por: {_servicio.Emisor.Nombre} — SIN VALOR FISCAL";
+    public string EmisorTexto => EsFactura
+        ? _servicio.Emisor.EsFiscal
+            ? $"Se emitirá por: {_servicio.Emisor.Nombre}"
+            : $"Se emitirá por: {_servicio.Emisor.Nombre} — SIN VALOR FISCAL"
+        : "Orden de entrega · Sin valor fiscal";
 
     public sealed record OpcionCondicion(CondicionVenta Valor, string Texto);
     public IReadOnlyList<OpcionCondicion> Condiciones { get; }
@@ -458,7 +498,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
 
     private PagoVentaEditorViewModel NuevoPago()
     {
-        var pago = new PagoVentaEditorViewModel(_tasa, _cuentasBancarias);
+        var pago = new PagoVentaEditorViewModel(_tasa);
         pago.Cambio += (_, _) => Recalcular();
         return pago;
     }
@@ -504,11 +544,6 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
             var medios = Pagos.Where(p => p.MetodoSeleccionado is not null)
                 .Select(p => p.MetodoSeleccionado!.Valor).Distinct().ToArray();
             _servicio.Preparar(_calculado, medios.Length == 1 ? medios[0] : null, vistaPrevia: true);
-            if (_aprobacionDescuento is not null && !_servicio.DescuentoAprobado(_calculado))
-            {
-                _aprobacionDescuento = null;
-                EstadoDescuento = "El descuento cambió. Vuelva a solicitar aprobación.";
-            }
         }
         catch (InvalidOperationException)
         {
@@ -526,9 +561,11 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
                      nameof(TotalTexto), nameof(TotalUsdTexto), nameof(PagadoTexto), nameof(PendienteTexto),
                      nameof(HayReducida), nameof(HayAdicional), nameof(HayIgtf), nameof(HayExento), nameof(DescuentoTotalTexto),
                      nameof(PlanCuotasTexto), nameof(ExposicionCreditoTexto),
-                     nameof(FaltaCobrar), nameof(HayVuelto), nameof(CobroCompleto), nameof(SinLineas)
+                     nameof(FaltaCobrar), nameof(HayVuelto), nameof(CobroCompleto), nameof(SinLineas),
+                     nameof(EsCortesiaCompleta), nameof(CondicionTexto), nameof(MuestraPagos)
                  })
             OnPropertyChanged(nombre);
+        CommandManager.InvalidateRequerySuggested();
     }
 
     public bool HayExento => _calculado.MontoExento != 0;
@@ -579,7 +616,6 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     private Venta Construir()
     {
         var venta = _original.Clonar();
-        venta.Tipo = TipoDocumentoVenta.Factura;
         venta.CondicionPago = CondicionSeleccionada.Valor;
         venta.FechaVencimientoCredito = EsCredito ? FechaVencimiento.Date : null;
         venta.FechaPrimeraCuota = EsCredito ? FechaVencimiento.Date : null;
@@ -587,7 +623,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         venta.FrecuenciaCuotas = EsCredito ? Frecuencia.Valor : FrecuenciaCuotas.Mensual;
         venta.TasaCambioUsada = _tasa;
         venta.DescuentoGeneralPorcentaje = LeerDescuento(DescuentoGeneral);
-        venta.AprobacionDescuento = _aprobacionDescuento;
+        venta.Fecha = DateTime.Now;
         // El servicio lo confirma (o lo da de alta) al emitir.
         venta.ClienteId = _clienteCargado?.Id;
         venta.ClienteRif = (Rif.Normalizar(ClienteRif) ?? ClienteRif).Trim();
@@ -611,6 +647,11 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         if (Pagos.Any(p => !string.IsNullOrWhiteSpace(p.Monto) && (p.MetodoSeleccionado is null || p.MontoValor <= 0)))
         {
             error = "Cada pago necesita su método y un monto mayor que cero.";
+            return false;
+        }
+        if (Pagos.Any(p => p.EsPagoCashea && p.MontoValor <= 0m))
+        {
+            error = "Indique el importe financiado por Cashea o quite ese pago.";
             return false;
         }
 
@@ -665,10 +706,32 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
 
     private string _cantidad = string.Empty;
     private string _descuento = string.Empty;
+    private bool _esCortesia;
+    public bool EsCortesia
+    {
+        get => _esCortesia;
+        set
+        {
+            if (SetProperty(ref _esCortesia, value))
+            {
+                OnPropertyChanged(nameof(AjusteTexto));
+                Avisar();
+            }
+        }
+    }
+    public string AjusteTexto => EsCortesia ? "Cortesía"
+        : VentaEditorViewModel.LeerDescuento(Descuento) is var porcentaje && porcentaje > 0m ? $"{porcentaje:0.##} %" : "";
     public string Descuento
     {
         get => _descuento;
-        set { if (SetProperty(ref _descuento, value)) Avisar(); }
+        set
+        {
+            if (SetProperty(ref _descuento, value))
+            {
+                OnPropertyChanged(nameof(AjusteTexto));
+                Avisar();
+            }
+        }
     }
     public string Cantidad
     {
@@ -728,6 +791,7 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
         Factor = 1m,
         Cantidad = CantidadValor,
         DescuentoPorcentaje = VentaEditorViewModel.LeerDescuento(Descuento),
+        EsCortesia = EsCortesia,
         PrecioUnitarioUsd = PrecioValor,
         Alicuota = ArticuloSeleccionado.Alicuota
     };
@@ -746,14 +810,12 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
 public sealed class PagoVentaEditorViewModel : ViewModelBase
 {
     private readonly decimal _tasa;
-    private readonly IReadOnlyList<CuentaBancaria> _cuentasBancarias;
 
     public event EventHandler? Cambio;
 
-    public PagoVentaEditorViewModel(decimal tasa, IReadOnlyList<CuentaBancaria>? cuentasBancarias = null)
+    public PagoVentaEditorViewModel(decimal tasa)
     {
         _tasa = tasa;
-        _cuentasBancarias = cuentasBancarias ?? [];
     }
 
     public sealed record OpcionMetodoPago(MetodoPago Valor, string Texto);
@@ -761,7 +823,11 @@ public sealed class PagoVentaEditorViewModel : ViewModelBase
     public static IReadOnlyList<OpcionMetodoPago> Metodos { get; } =
         [.. Enum.GetValues<MetodoPago>().Select(m => new OpcionMetodoPago(m, Venta.TextoDe(m)))];
 
-    public IReadOnlyList<OpcionMetodoPago> MetodosPago => Metodos;
+    private static readonly IReadOnlyList<OpcionMetodoPago> MetodosOrdinarios =
+        [.. Metodos.Where(m => m.Valor != MetodoPago.Cashea)];
+    private static readonly IReadOnlyList<OpcionMetodoPago> SoloCashea =
+        [Metodos.Single(m => m.Valor == MetodoPago.Cashea)];
+    public IReadOnlyList<OpcionMetodoPago> MetodosPago => EsPagoCashea ? SoloCashea : MetodosOrdinarios;
 
     // Sin preselección a propósito: un método por defecto se quedaría puesto sin que nadie lo
     // mirara, y el cuadre de caja por método saldría mal.
@@ -771,30 +837,25 @@ public sealed class PagoVentaEditorViewModel : ViewModelBase
         get => _metodoSeleccionado;
         set
         {
+            var eraCashea = EsPagoCashea;
             if (!SetProperty(ref _metodoSeleccionado, value))
                 return;
             OnPropertyChanged(nameof(EsDivisa));
             OnPropertyChanged(nameof(MonedaTexto));
-            OnPropertyChanged(nameof(RequiereCuenta));
-            var cuenta = CuentaSeleccionada;
-            OnPropertyChanged(nameof(CuentasDisponibles));
-            CuentaSeleccionada = CuentasDisponibles.FirstOrDefault(c => c.Id == cuenta?.Id);
+            SetProperty(ref _referencia, string.Empty, nameof(Referencia));
+            OnPropertyChanged(nameof(RequiereReferencia));
+            if (eraCashea != EsPagoCashea)
+            {
+                OnPropertyChanged(nameof(EsPagoCashea));
+                OnPropertyChanged(nameof(MetodosPago));
+            }
             Avisar();
         }
     }
 
     public bool EsDivisa => MetodoSeleccionado is { } m && Venta.EsDivisa(m.Valor);
-    public bool RequiereCuenta => MetodoSeleccionado is { } m && TesoreriaService.EsPagoBancario(m.Valor);
-    public IReadOnlyList<CuentaBancaria> CuentasDisponibles => RequiereCuenta && MetodoSeleccionado is { } m
-        ? _cuentasBancarias.Where(c => TesoreriaService.CoincideMoneda(TesoreriaService.MonedaDe(m.Valor), c.Moneda)).ToList()
-        : [];
-
-    private CuentaBancaria? _cuentaSeleccionada;
-    public CuentaBancaria? CuentaSeleccionada
-    {
-        get => _cuentaSeleccionada;
-        set { if (SetProperty(ref _cuentaSeleccionada, value)) Avisar(); }
-    }
+    public bool EsPagoCashea => MetodoSeleccionado?.Valor == MetodoPago.Cashea;
+    public bool RequiereReferencia => MetodoSeleccionado is { } m && VentasService.RequiereReferenciaPago(m.Valor);
     public string MonedaTexto => EsDivisa ? "US$" : "Bs";
 
     private string _monto = string.Empty;
@@ -823,10 +884,9 @@ public sealed class PagoVentaEditorViewModel : ViewModelBase
     public VentaPago Construir() => new()
     {
         Metodo = MetodoSeleccionado!.Valor,
-        CuentaBancariaId = RequiereCuenta ? CuentaSeleccionada?.Id : null,
         MontoDivisa = EsDivisa ? MontoValor : 0m,
         MontoBs = EsDivisa ? CalculoFiscal.Redondear(MontoValor * _tasa) : MontoValor,
-        Referencia = Referencia.Trim()
+        Referencia = RequiereReferencia ? Referencia.Trim() : string.Empty
     };
 
     private void Avisar()

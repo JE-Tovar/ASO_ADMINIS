@@ -73,6 +73,25 @@
                     Style="{StaticResource DataGridStyle}"
                     ItemsSource="{Binding ItemsView}"
                     SelectedItem="{Binding SelectedItem}">
+            <DataGrid.RowStyle>
+              <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                <EventSetter Event="ToolTipOpening" Handler="Foto_ToolTipOpening" />
+                <EventSetter Event="ToolTipClosing" Handler="Foto_ToolTipClosing" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding TieneFoto}" Value="True">
+                    <Setter Property="controls:ColumnaTexto.MostrarTooltipCelda" Value="False" />
+                    <Setter Property="ToolTipService.InitialShowDelay" Value="350" />
+                    <Setter Property="ToolTip">
+                      <Setter.Value>
+                        <ToolTip Placement="MousePoint">
+                          <Image MaxWidth="320" MaxHeight="260" Stretch="Uniform" StretchDirection="DownOnly" />
+                        </ToolTip>
+                      </Setter.Value>
+                    </Setter>
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </DataGrid.RowStyle>
             <DataGrid.Columns>
               <controls:ColumnaTexto Header="Código" Binding="{Binding Codigo}" Width="12*" MinWidth="88" />
               <controls:ColumnaTexto Header="Descripción" Binding="{Binding Descripcion}" Width="40*" MinWidth="140" />

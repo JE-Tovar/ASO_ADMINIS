@@ -8,6 +8,12 @@ namespace ASO_ADMINIS.Desktop.BD;
 /// <summary>Catálogo de artículos (bienes y servicios), ordenado por código.</summary>
 public class SqlArticuloDataSource : SqlCrudDataSource<Articulo, int>, IArticuloDataSource
 {
+    public IReadOnlySet<int> IdsConFoto()
+    {
+        using var db = new AsoAdminisDbContext();
+        return db.Set<FotoArticulo>().Select(f => f.ArticuloId).ToHashSet();
+    }
+
     public byte[]? LeerFoto(int articuloId)
     {
         using var db = new AsoAdminisDbContext();

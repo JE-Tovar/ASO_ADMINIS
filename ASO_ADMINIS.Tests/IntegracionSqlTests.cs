@@ -53,6 +53,7 @@ public sealed class BaseTemporal : IDisposable
                 Codigo = "PRB", Nombre = "Prueba", RazonSocial = "Comercio de Prueba, C.A.",
                 Rif = "J-00002961-0", DireccionFiscal = "Caracas"
             };
+            Escenario.ConfigurarClave(Organizacion);
             db.Organizaciones.Add(Organizacion);
             db.SaveChanges();
         }
@@ -187,6 +188,45 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
     }
 
     // ---------------------------------------------------------------- Concurrencia optimista
+
+    [FactSql]
+    public async Task Factura_y_orden_simultaneas_comparten_correlativo_en_sql()
+    {
+        var articulo = new SqlArticuloDataSource().Add(new Articulo
+        {
+            Codigo = $"O{Guid.NewGuid():N}"[..12], Descripcion = "Servicio de despacho", Tipo = TipoArticulo.Servicio,
+            Unidad = UnidadMedida.Pieza, PrecioVenta = 10m, Alicuota = TipoAlicuota.Exento, Activo = true
+        });
+        var otraCaja = new SqlCajaDataSource().Add(new Caja
+        {
+            Codigo = $"O{Guid.NewGuid():N}"[..12], Activa = true
+        });
+        var otroTurno = new SqlTurnoDataSource().Add(new Turno
+        {
+            CajaId = otraCaja.Id, CajaCodigo = otraCaja.Codigo, UsuarioId = 1, UsuarioNombre = "Pruebas",
+            Estado = EstadoTurno.Abierto, Apertura = DateTime.Now
+        });
+        using var inicio = new Barrier(2);
+
+        Task<Venta> Registrar(bool esOrden) => Task.Run(() =>
+        {
+            using var unidad = UnidadDeTrabajo.Usar(new UnidadDeTrabajoSql());
+            var servicio = esOrden ? ServicioDeVentas(otraCaja, otroTurno) : ServicioDeVentas();
+            var borrador = FacturaDe(articulo.Id);
+            Assert.True(inicio.SignalAndWait(TimeSpan.FromSeconds(10)));
+            return esOrden ? servicio.RegistrarOrdenEntrega(borrador, 1) : servicio.EmitirFactura(borrador, 1);
+        });
+
+        var documentos = await Task.WhenAll(Registrar(false), Registrar(true));
+        Assert.StartsWith("VTA-", documentos[0].Numero);
+        Assert.StartsWith("ODE-", documentos[1].Numero);
+        Assert.Equal(1, Math.Abs(int.Parse(documentos[0].Numero[4..]) - int.Parse(documentos[1].Numero[4..])));
+        var guardada = new SqlVentaDataSource().GetById(documentos[1].Id);
+        Assert.NotNull(guardada);
+        Assert.True(guardada.EsOrdenEntrega);
+        Assert.Equal(otroTurno.Id, guardada.TurnoId);
+        Assert.Empty(guardada.NumeroFiscal);
+    }
 
     [FactSql]
     public void La_segunda_edicion_sobre_una_version_vieja_choca()
@@ -336,6 +376,7 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
 
         var copia = articulos.GetById(articulo.Id)!;
         Assert.Null(copia.FotoPendiente);
+        Assert.Contains(articulo.Id, articulos.IdsConFoto());
         Assert.Equal(new byte[] { 1, 2, 3 }, articulos.LeerFoto(articulo.Id));
         copia.CambiarFoto = true;
         copia.FotoPendiente = [4, 5];
@@ -344,6 +385,7 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
         copia.FotoPendiente = null;
         articulos.Update(copia);
         Assert.Null(articulos.LeerFoto(articulo.Id));
+        Assert.DoesNotContain(articulo.Id, articulos.IdsConFoto());
     }
 
     [FactSql]
@@ -434,7 +476,7 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
         borrador.FechaVencimientoCredito = DateTime.Today.AddDays(30);
         borrador.Pagos = [];
 
-        var factura = ventas.EmitirFactura(borrador, usuarioId: 1);
+        var factura = ventas.EmitirFactura(Escenario.AutorizarCredito(ventas, borrador), usuarioId: 1);
         var cuenta = servicioCobrar.DeLaFactura(factura.Id)!;
         var bancaria = cuentasBancarias.Add(new CuentaBancaria
         {
@@ -674,10 +716,16 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
         var ventas = new VentasService(new SqlVentaDataSource(), articulos, salidas, entradas,
             new InventarioService(articulos, entradas, salidas), sesion, new EmisorDePrueba(),
             organizacion: () => bd.Organizacion, turno: servicioTurnos.TurnoParaFacturar,
-            clientes: new ClientesService(new SqlClienteDataSource(), sesion), cuentasPorCobrar: cxc, cuentasBancarias: cuentas);
-        var factura = ventas.EmitirFactura(borrador, 1);
+            clientes: new ClientesService(new SqlClienteDataSource(), sesion), cuentasPorCobrar: cxc);
+        var factura = ventas.EmitirFactura(Escenario.AutorizarCredito(ventas, borrador), 1);
         var guardada = new SqlVentaDataSource().GetById(factura.Id)!;
-        Assert.All(guardada.Pagos, p => Assert.True(p.Id > 0));
+        Assert.All(guardada.Pagos, p =>
+        {
+            Assert.True(p.Id > 0);
+            Assert.Null(p.CuentaBancariaId);
+        });
+        var debito = Assert.Single(guardada.Pagos, p => p.Metodo == MetodoPago.Debito);
+        Assert.Empty(debito.Referencia);
         Assert.Empty(movimientos.GetByCuenta(cuenta.Id));
 
         var cuentaCliente = cxc.DeLaFactura(factura.Id)!;
@@ -696,7 +744,8 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
         var directo = Registrar(TipoIngresoTesoreria.AbonoDirecto, "PM-001", 0m,
             fondos.Where(f => f.Referencia == "PM-001"));
         var lote = Registrar(TipoIngresoTesoreria.LiquidacionPunto, "NETO-001", 10m,
-            fondos.Where(f => f.Referencia is "POS-001" or "POS-002"));
+            fondos.Where(f => (f.Origen == OrigenFondos.PagoFactura && f.OrigenId == debito.Id) ||
+                              (f.Origen == OrigenFondos.ReciboCliente && f.OrigenId == recibo.Id)));
 
         Assert.Equal(40m, deposito.Monto);
         Assert.Contains(factura.NumeroFiscalTexto, tesoreria.Detalle(deposito));
@@ -708,7 +757,11 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
         banco.Anular(lote, "Prueba de reapertura");
         cxc.AnularCobro(recibo, "Prueba", 1);
         Assert.False(cobros.GetById(recibo.Id)!.Vigente);
-        Assert.Contains("POS-001", tesoreria.FondosPendientes().Select(f => f.Referencia));
+        var reabierto = Assert.Single(tesoreria.FondosPendientes(),
+            f => f.Origen == OrigenFondos.PagoFactura && f.OrigenId == debito.Id);
+        Assert.Equal(200m, reabierto.Monto);
+        Assert.Empty(reabierto.Referencia);
+        Assert.Null(reabierto.CuentaId);
 
         MovimientoBanco Registrar(TipoIngresoTesoreria tipo, string referencia, decimal comision,
             IEnumerable<FondoPendiente> fuentes, decimal? importe = null) => tesoreria.RegistrarIngreso(tipo,
@@ -781,12 +834,12 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
         var emisor = new EmisorDePrueba();
         var uno = Servicio(bd.Caja, bd.Turno);
         var dos = Servicio(new SqlCajaDataSource().GetById(otroTurno.CajaId)!, otroTurno);
-        var primera = uno.EmitirFactura(BorradorCredito(), 1);
+        var primera = uno.EmitirFactura(Escenario.AutorizarCredito(uno, BorradorCredito()), 1);
         using var inicio = new ManualResetEventSlim(false);
         var intentos = new[] { uno, dos }.Select(servicio => Task.Run(() =>
         {
             inicio.Wait();
-            try { return servicio.EmitirFactura(BorradorCredito(), 1); }
+            try { return servicio.EmitirFactura(Escenario.AutorizarCredito(servicio, BorradorCredito()), 1); }
             catch (InvalidOperationException ex) when (ex.Message.Contains("límite de crédito")) { return null; }
         })).ToArray();
         inicio.Set();
@@ -877,19 +930,18 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
 
     // ---------------------------------------------------------------- Apoyo
 
-    private VentasService ServicioDeVentas()
+    private VentasService ServicioDeVentas(Caja? caja = null, Turno? turno = null)
     {
         var articulos = new SqlArticuloDataSource();
         var salidas = new SqlSalidaInventarioDataSource();
         var entradas = new SqlEntradaInventarioDataSource();
-        var sesion = new SesionTotal { CajaActual = bd.Caja };
-        var turno = bd.Turno;
+        var sesion = new SesionTotal { CajaActual = caja ?? bd.Caja };
 
         return new VentasService(new SqlVentaDataSource(), articulos, salidas, entradas,
                                  new InventarioService(articulos, entradas, salidas),
                                  sesion, new EmisorDePrueba(),
                                  organizacion: () => bd.Organizacion,
-                                 turno: () => turno);
+                                 turno: () => turno ?? bd.Turno);
     }
 
     private static Venta FacturaDe(int articuloId) => new()

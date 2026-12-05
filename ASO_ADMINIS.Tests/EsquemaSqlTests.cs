@@ -32,7 +32,9 @@ public sealed class EsquemaSqlTests
                     Referencia, Categoria, Origen, Estado, FechaConciliacion, ConciliadoPorId, CreadoPorId, FechaCreacion)
                 VALUES (1, 1, N'Banco anterior', '20261101', 0, 500, N'Abono', N'ANT-1', 7, 0, 1, '20261102', 9, 9, '20261101');
                 """);
-            Assert.EndsWith("_CompletarBancoYCredito", Assert.Single(Esquema.Actualizar(cadena)));
+            var aplicadas = Esquema.Actualizar(cadena);
+            Assert.Contains(aplicadas, nombre => nombre.EndsWith("_CompletarBancoYCredito", StringComparison.Ordinal));
+            Assert.Contains(aplicadas, nombre => nombre.EndsWith("_AutorizarVentasYRegistrarCortesias", StringComparison.Ordinal));
             Assert.Null(db.Clientes.IgnoreQueryFilters().Single().LimiteCreditoBs);
             var movimiento = db.MovimientosBanco.IgnoreQueryFilters().Single();
             Assert.Equal(500m, movimiento.Monto);

@@ -93,6 +93,8 @@ public class AsoAdminisDbContext : DbContext
 
         modelBuilder.Entity<Organizacion>(entity =>
         {
+            entity.Property(o => o.ClaveVentasHash).HasMaxLength(120);
+            entity.Property(o => o.ClaveVentasSalt).HasMaxLength(60);
             entity.HasKey(o => o.Id);
             entity.Property(o => o.Codigo).IsRequired().HasMaxLength(20);
             entity.Property(o => o.Nombre).IsRequired().HasMaxLength(150);
@@ -212,6 +214,8 @@ public class AsoAdminisDbContext : DbContext
             entity.Property(v => v.DescuentoGeneralPorcentaje).HasPrecision(5, 2);
             entity.Property(v => v.DescuentoAutomaticoPorcentaje).HasPrecision(5, 2);
             entity.Property(v => v.DescuentoAprobadoPor).HasMaxLength(160);
+            entity.Property(v => v.MotivoCortesia).HasMaxLength(300);
+            entity.Ignore(v => v.EsCortesiaCompleta);
             entity.HasKey(v => v.Id);
             entity.Property(v => v.Numero).IsRequired().HasMaxLength(20);
             entity.Property(v => v.CajaCodigo).HasMaxLength(20);
@@ -306,7 +310,8 @@ public class AsoAdminisDbContext : DbContext
                          nameof(Venta.EstadoTexto), nameof(Venta.FechaTexto), nameof(Venta.FechaHoraTexto),
                          nameof(Venta.ClienteTexto), nameof(Venta.ArticuloTexto), nameof(Venta.MetodoPagoTexto),
                          nameof(Venta.NumeroFiscalTexto), nameof(Venta.TotalTexto), nameof(Venta.TotalBsTexto),
-                         nameof(Venta.TotalUsdTexto)
+                         nameof(Venta.TotalUsdTexto), nameof(Venta.EsOrdenEntrega),
+                         nameof(Venta.EsVentaComercial), nameof(Venta.NumeroComercial)
                      })
                 entity.Ignore(derivada);
         });
@@ -754,6 +759,7 @@ public class AsoAdminisDbContext : DbContext
             entity.Ignore(a => a.UltimoCostoUnitarioUsd);
             entity.Ignore(a => a.FotoPendiente);
             entity.Ignore(a => a.CambiarFoto);
+            entity.Ignore(a => a.TieneFoto);
             entity.Ignore(a => a.PrecioVentaTexto);
             entity.Ignore(a => a.PrecioVentaBsTexto);
 

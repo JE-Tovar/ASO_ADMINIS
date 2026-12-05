@@ -182,8 +182,10 @@ public sealed class IngresoTesoreriaEditorViewModel : CrudEditorViewModelBase
             (fondo.CuentaId is null || fondo.CuentaId == c.Id)).ToList();
         _cuenta = Cuentas.Count == 1 ? Cuentas[0] : null;
         var compatibles = EsDirecto ? [fondo] : fondos.Where(f => f.Tipo == fondo.Tipo && f.Moneda == fondo.Moneda &&
-            (!EsPunto || (fondo.TurnoId is not null && f.TurnoId == fondo.TurnoId && f.CuentaId == fondo.CuentaId))).ToArray();
-        _aplicaciones = compatibles.Select(f => new AplicacionIngresoEditorViewModel(f, EsPunto || f == fondo, EsDeposito)).ToList();
+            (!EsPunto || (fondo.TurnoId is not null && f.TurnoId == fondo.TurnoId &&
+                (fondo.CuentaId is null || f.CuentaId is null || f.CuentaId == fondo.CuentaId)))).ToArray();
+        _aplicaciones = compatibles.Select(f => new AplicacionIngresoEditorViewModel(f,
+            EsPunto ? fondo.CuentaId is not null && f.CuentaId == fondo.CuentaId : f == fondo, EsDeposito)).ToList();
         foreach (var fila in _aplicaciones)
             fila.PropertyChanged += (_, _) => OnPropertyChanged(nameof(Totales));
         _referencia = EsDirecto ? fondo.Referencia : string.Empty;
@@ -199,7 +201,7 @@ public sealed class IngresoTesoreriaEditorViewModel : CrudEditorViewModelBase
     public string Origen => $"{_fondo.Documento} · {_fondo.Detalle}";
     public string Ayuda => EsDeposito
         ? "Seleccione las entregas incluidas en el depósito y el importe que aplica a cada turno."
-        : EsPunto ? $"{_fondo.TurnoTexto}. Confirme los pagos del comprobante de cierre e indique la comisión descontada."
+        : EsPunto ? $"{_fondo.TurnoTexto}. Seleccione los pagos incluidos en el abono e indique la comisión descontada."
                   : "Verifique este abono y su referencia en la cuenta de destino.";
     public IReadOnlyList<CuentaBancaria> Cuentas { get; }
     public IReadOnlyList<AplicacionIngresoEditorViewModel> Filas => [.. _aplicaciones.Where(p =>

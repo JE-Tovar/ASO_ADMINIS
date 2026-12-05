@@ -90,19 +90,19 @@ public sealed class TurnosService(ITurnoDataSource turnos, IVentaDataSource vent
     /// <summary>Lo que debería haber en la gaveta: fondo + efectivo de facturas y cobranzas − vuelto.</summary>
     public (decimal Bs, decimal Divisa) Esperado(Turno turno)
     {
-        var facturas = ventas.GetAll()
-            .Where(v => v.TurnoId == turno.Id && v.Vigente && v.Tipo == TipoDocumentoVenta.Factura)
+        var ventasDelTurno = ventas.GetAll()
+            .Where(v => v.TurnoId == turno.Id && v.Vigente && v.EsVentaComercial)
             .ToList();
 
         var cobranzas = cobros?.GetByTurno(turno.Id).Where(c => c.Vigente).ToList() ?? [];
         var devuelto = reembolsos?.GetAll().Where(r => r.TurnoId == turno.Id && r.FechaAnulacion is null).ToList() ?? [];
         var bs = turno.FondoBs
-                 + facturas.SelectMany(v => v.Pagos).Where(p => p.Metodo == MetodoPago.EfectivoBs).Sum(p => p.MontoBs)
+                 + ventasDelTurno.SelectMany(v => v.Pagos).Where(p => p.Metodo == MetodoPago.EfectivoBs).Sum(p => p.MontoBs)
                  + cobranzas.Where(c => c.Metodo == MetodoPago.EfectivoBs).Sum(c => c.MontoBs)
-                 - facturas.Sum(v => v.Vuelto)
+                 - ventasDelTurno.Sum(v => v.Vuelto)
                  - devuelto.Where(r => r.Moneda == MonedaGasto.Bs).Sum(r => r.Monto);
         var divisa = turno.FondoDivisa
-                     + facturas.SelectMany(v => v.Pagos).Where(p => p.Metodo == MetodoPago.EfectivoDivisa).Sum(p => p.MontoDivisa)
+                     + ventasDelTurno.SelectMany(v => v.Pagos).Where(p => p.Metodo == MetodoPago.EfectivoDivisa).Sum(p => p.MontoDivisa)
                      + cobranzas.Where(c => c.Metodo == MetodoPago.EfectivoDivisa).Sum(c => c.MontoDivisa)
                      - devuelto.Where(r => r.Moneda == MonedaGasto.Usd).Sum(r => r.Monto);
 

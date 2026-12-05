@@ -67,6 +67,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets\Logo\aso-adminis.ico" />
+    <Resource Include="Assets\Logo\cashea.jpg" />
     <None Remove="Assets\Logo\generar_icono.py" />
   </ItemGroup>
 

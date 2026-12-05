@@ -26,7 +26,7 @@ public static class ComprobantePdf
 
         var documento = new Document();
         documento.Info.Title = c.Titulo;
-        documento.Info.Subject = ComprobanteNoFiscal.TextoBanda;
+        documento.Info.Subject = c.Banda;
         documento.Info.Author = c.EmisorRazonSocial;
 
         var estilo = documento.Styles[StyleNames.Normal]!;
@@ -44,7 +44,7 @@ public static class ComprobantePdf
         var pie = seccion.Footers.Primary.AddParagraph();
         pie.Format.Alignment = ParagraphAlignment.Right;
         pie.Format.Font.Size = 7;
-        pie.AddText($"{c.Titulo} · {ComprobanteNoFiscal.TextoBanda} · Página ");
+        pie.AddText($"{c.Titulo} · {c.Banda} · Página ");
         pie.AddPageField();
         pie.AddText(" de ");
         pie.AddNumPagesField();
@@ -85,16 +85,19 @@ public static class ComprobantePdf
         tabla.Borders.Width = Unit.FromPoint(0.5);
         tabla.Format.Font.Size = 8.5;
         tabla.AddColumn(Unit.FromCentimeter(2.4));
-        tabla.AddColumn(Unit.FromCentimeter(8.2)).Format.Alignment = ParagraphAlignment.Left;
+        tabla.AddColumn(Unit.FromCentimeter(c.MuestraAlicuota ? 8.2 : 9.8)).Format.Alignment = ParagraphAlignment.Left;
         tabla.AddColumn(Unit.FromCentimeter(2.5)).Format.Alignment = ParagraphAlignment.Right;
-        tabla.AddColumn(Unit.FromCentimeter(1.6)).Format.Alignment = ParagraphAlignment.Center;
+        if (c.MuestraAlicuota)
+            tabla.AddColumn(Unit.FromCentimeter(1.6)).Format.Alignment = ParagraphAlignment.Center;
         tabla.AddColumn(Unit.FromCentimeter(2.9)).Format.Alignment = ParagraphAlignment.Right;
 
         var encabezado = tabla.AddRow();
         encabezado.HeadingFormat = true;   // se repite en cada página
         encabezado.Format.Font.Bold = true;
         encabezado.Shading.Color = new Color(235, 235, 235);
-        string[] titulos = ["Cantidad", "Descripción", "Precio Bs", "Alíc.", "Monto Bs"];
+        string[] titulos = c.MuestraAlicuota
+            ? ["Cantidad", "Descripción", "Precio Bs", "Alíc.", "Monto Bs"]
+            : ["Cantidad", "Descripción", "Precio Bs", "Monto Bs"];
         for (var i = 0; i < titulos.Length; i++)
             encabezado.Cells[i].AddParagraph(titulos[i]);
 
@@ -104,8 +107,9 @@ public static class ComprobantePdf
             f.Cells[0].AddParagraph(r.Cantidad);
             f.Cells[1].AddParagraph(r.Descripcion);
             f.Cells[2].AddParagraph(r.PrecioUnitario);
-            f.Cells[3].AddParagraph(r.Alicuota);
-            f.Cells[4].AddParagraph(r.Monto);
+            if (c.MuestraAlicuota)
+                f.Cells[3].AddParagraph(r.Alicuota);
+            f.Cells[titulos.Length - 1].AddParagraph(r.Monto);
         }
 
         // ---- Totales, a la derecha ----
