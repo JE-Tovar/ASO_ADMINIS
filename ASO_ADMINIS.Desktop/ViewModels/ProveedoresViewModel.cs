@@ -7,9 +7,9 @@ using ASO_ADMINIS.Desktop.Services;
 namespace ASO_ADMINIS.Desktop.ViewModels;
 
 /// <summary>
-/// Finanzas · Proveedores: maestro de proveedores, promovido a submódulo propio (antes era la
-/// pestaña "Proveedores" dentro de Cuentas por Pagar). Mismo patrón que Nómina · Empleados:
-/// listado único, sin conmutador de padrones.
+/// Página "Proveedores" de Ventas · Clientes-Proveedores: maestro de proveedores. Mismo
+/// patrón que la página "Clientes": listado único, sin conmutador de padrones (el conmutador
+/// es el de la pantalla contenedora); el encabezado lo pinta ella.
 /// </summary>
 public sealed class ProveedoresViewModel : PantallaCrudViewModel<Proveedor, int>
 {

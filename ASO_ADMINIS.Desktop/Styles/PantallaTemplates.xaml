@@ -95,6 +95,10 @@
     <views:ServiciosView />
   </DataTemplate>
 
+  <DataTemplate DataType="{x:Type vm:ClientesProveedoresViewModel}">
+    <views:ClientesProveedoresView />
+  </DataTemplate>
+
   <DataTemplate DataType="{x:Type vm:ClientesViewModel}">
     <views:ClientesView />
   </DataTemplate>

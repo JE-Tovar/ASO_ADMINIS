@@ -7,8 +7,9 @@ using ASO_ADMINIS.Desktop.Services;
 namespace ASO_ADMINIS.Desktop.ViewModels;
 
 /// <summary>
-/// Ventas · Clientes: padrón de clientes a los que se factura con su RIF o cédula. Mismo
-/// patrón que Finanzas · Proveedores (CRUD simple, listado único).
+/// Página "Clientes" de Ventas · Clientes-Proveedores: padrón de clientes a los que se
+/// factura con su RIF o cédula. Mismo patrón que la página "Proveedores" (CRUD simple,
+/// listado único); el encabezado lo pinta la pantalla contenedora.
 /// </summary>
 public sealed class ClientesViewModel : PantallaCrudViewModel<Cliente, int>
 {

@@ -262,7 +262,7 @@ public partial class MainWindow : Window
         {
             ["Ventas.Registro"] = (m, s) => new VentasViewModel(m, s),
             ["Ventas.Servicios"] = (m, s) => new ServiciosViewModel(m, s),
-            ["Ventas.Clientes"] = (m, s) => new ClientesViewModel(m, s),
+            ["Ventas.ClientesProveedores"] = (m, s) => new ClientesProveedoresViewModel(m, s),
             ["Ventas.Cierre"] = (m, s) => new CierreViewModel(m, s),
 
             ["Reportes.Ventas"] = (m, s) => new ReporteVentasViewModel(m, s),
@@ -274,7 +274,6 @@ public partial class MainWindow : Window
             ["Finanzas.Gastos"] = (m, s) => new GastosVariosViewModel(m, s),
             ["Finanzas.Cashea"] = (m, s) => new CasheaViewModel(m, s),
             ["Finanzas.Banco"] = (m, s) => new BancoViewModel(m, s),
-            ["Finanzas.Proveedores"] = (m, s) => new ProveedoresViewModel(m, s),
 
             ["Inventario.Almacen"] = (m, s) => new AlmacenViewModel(m, s),
             ["Inventario.Entradas"] = (m, s) => new EntradasViewModel(m, s),

@@ -61,15 +61,15 @@ public static class ModuloCatalogo
         new Modulo(
             "Ventas",
             "Ventas",
-            "Registro de ventas a clientes.",
+            "Registro de ventas a clientes y padrón de clientes y proveedores.",
             Iconos.Ventas,
             [
                 new Submodulo("Ventas.Registro", "Registro de ventas",
                     "Facturas, órdenes de entrega y notas de crédito y débito.", Iconos.Ventas),
                 new Submodulo("Ventas.Servicios", "Servicios",
                     "Servicios que se facturan sin mover el almacén (cambio de aceite, recarga de batería…), con su precio fijo.", Iconos.Ventas),
-                new Submodulo("Ventas.Clientes", "Clientes",
-                    "Padrón de clientes con su RIF o cédula, para facturarles.", Iconos.Usuarios),
+                new Submodulo("Ventas.ClientesProveedores", "Clientes-Proveedores",
+                    "Padrón de clientes y de proveedores de la organización, para consultarlos al facturar o comprar.", Iconos.Usuarios),
                 new Submodulo("Ventas.Cierre", "Cierre del día",
                     "Resumen diario por alícuota y medio de pago, y reportes X y Z.", Iconos.Banco)
             ]),
@@ -89,9 +89,7 @@ public static class ModuloCatalogo
                 new Submodulo("Finanzas.Cashea", "Cashea",
                     "Saldos por venta, liquidaciones y ajustes confirmados.", Iconos.Finanzas),
                 new Submodulo("Finanzas.Banco", "Banco",
-                    "Estado de la cuenta según lo cobrado y pagado en la aplicación.", Iconos.Banco),
-                new Submodulo("Finanzas.Proveedores", "Proveedores",
-                    "Maestro de proveedores de la organización.", Iconos.Proveedor)
+                    "Estado de la cuenta según lo cobrado y pagado en la aplicación.", Iconos.Banco)
             ]),
 
         new Modulo(

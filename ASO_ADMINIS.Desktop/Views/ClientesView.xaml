@@ -10,15 +10,12 @@
   <Grid Style="{StaticResource PantallaPlenaStyle}">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <controls:PageHeader Grid.Row="0"
-                         Titulo="{Binding Submodulo.Nombre}"
-                         Descripcion="{Binding Submodulo.Descripcion}" />
-
-    <Border Grid.Row="1" Style="{StaticResource ToolbarStyle}" Margin="0,16,0,0">
+    <!-- Sin PageHeader propio: esta vista es una página dentro de Ventas ·
+         Clientes-Proveedores, que ya pinta el encabezado de la pantalla. -->
+    <Border Grid.Row="0" Style="{StaticResource ToolbarStyle}">
       <Grid>
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />

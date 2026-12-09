@@ -1,0 +1,44 @@
+<UserControl x:Class="ASO_ADMINIS.Desktop.Views.ClientesProveedoresView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:controls="clr-namespace:ASO_ADMINIS.Desktop.Controls"
+             xmlns:views="clr-namespace:ASO_ADMINIS.Desktop.Views"
+             mc:Ignorable="d"
+             d:DesignHeight="640" d:DesignWidth="1100">
+
+  <Grid Style="{StaticResource PantallaPlenaStyle}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <controls:PageHeader Grid.Row="0"
+                         Titulo="{Binding Submodulo.Nombre}"
+                         Descripcion="{Binding Submodulo.Descripcion}" />
+
+    <!-- Conmutador de páginas: el padrón de clientes y el de proveedores viven en la misma
+         pantalla y se alterna aquí arriba. Mismo patrón que Banco. -->
+    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,4,0,0">
+      <RadioButton Content="Clientes" GroupName="VistaClientesProveedores"
+                   Style="{StaticResource SegmentedTabStyle}"
+                   IsChecked="{Binding EsClientes, Mode=TwoWay}" />
+      <RadioButton Content="Proveedores" GroupName="VistaClientesProveedores"
+                   Style="{StaticResource SegmentedTabStyle}"
+                   IsChecked="{Binding EsProveedores, Mode=TwoWay}" />
+    </StackPanel>
+    <Border Grid.Row="1" Style="{StaticResource TabStripStyle}" VerticalAlignment="Bottom" />
+
+    <Grid Grid.Row="2" Margin="0,16,0,0"
+          Visibility="{Binding MostrarClientes, Converter={StaticResource BoolToVis}}">
+      <views:ClientesView DataContext="{Binding Clientes}" />
+    </Grid>
+
+    <Grid Grid.Row="2" Margin="0,16,0,0"
+          Visibility="{Binding MostrarProveedores, Converter={StaticResource BoolToVis}}">
+      <views:ProveedoresView DataContext="{Binding Proveedores}" />
+    </Grid>
+  </Grid>
+</UserControl>
