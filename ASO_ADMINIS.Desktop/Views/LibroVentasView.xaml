@@ -55,7 +55,7 @@
             <controls:ColumnaNumero Header="N° Op." Binding="{Binding Operacion}" Width="56" />
             <controls:ColumnaTexto Header="Fecha" Binding="{Binding FechaTexto}" Width="96" />
             <controls:ColumnaTexto x:Name="ColumnaInterno" Header="N° interno" Binding="{Binding NumeroInterno}" Width="116" />
-            <controls:ColumnaTexto Header="RIF / C.I." Binding="{Binding RifCliente}" Width="110" />
+            <controls:ColumnaTexto Header="Identificación" Binding="{Binding RifCliente}" Width="110" />
             <controls:ColumnaTexto Header="Nombre o razón social" Binding="{Binding NombreCliente}" Width="220" />
             <controls:ColumnaTexto Header="Tipo" Binding="{Binding TipoDocumento}" Width="48" />
             <controls:ColumnaTexto Header="Transacción" Binding="{Binding TipoTransaccion}" Width="90" />

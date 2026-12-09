@@ -350,10 +350,17 @@ digitales** y las **máquinas fiscales** con autorización previa. El papel qued
   módulo 11. Letras: V=1, E=2, J=3, P=4, G=5. La letra se multiplica por 4 y los 8 dígitos por
   3,2,7,6,5,4,3,2; luego DV = 11 − (suma mod 11), con ≥10 → 0. Se verificó con `G-20000303-0`
   (SENIAT) y `J-00002961-0`. Una cédula (`V-12345678`, sin DV) se acepta para consumidor final.
-  Se aplica en Organización (RIF obligatorio), Clientes y el cliente de cada documento (RIF o
-  cédula) y **Proveedores** (opcional, pero si se escribe tiene que ser RIF con DV; se guarda
-  normalizado y el duplicado se busca normalizado). La letra C (consejos comunales) no está
-  soportada.
+  Se aplica en Organización (RIF obligatorio) y Proveedores (opcional, con dígito si se indica).
+  Clientes y Ventas usan `IdentificacionCliente`, que además admite pasaportes con prefijo
+  `PAS-` y RIF de consejos comunales con prefijo C y verificación de estructura.
+- **Recetas de venta y mano de obra.** El administrador configura el porcentaje en Ventas · Servicios
+  y puede guardar plantillas en Ventas · Recetas con solo el servicio o con materiales predefinidos.
+  En facturas y órdenes de entrega, el buscador muestra las plantillas activas. Editar receta abre
+  la del renglón seleccionado. Cada receta del documento requiere
+  al menos un material. El servicio se
+  cobra sobre el subtotal de los materiales de ese grupo antes de IVA y descuentos. Los materiales
+  y la mano de obra se registran por separado. Las notas de crédito de una factura usan los
+  renglones originales. Para acreditar la mano de obra se marca el servicio en la nota.
 - **`Venta` es un documento fiscal** (`TipoDocumentoVenta`: Factura, NotaCredito, NotaDebito).
   - **Renglones y pagos:** `VentaLinea` (tabla `VentaLineas`) y `VentaPago` (tabla
     `VentaPagos`) son `OwnsMany`. Hay pago mixto: los métodos en divisa son `Venta.EsDivisa`
@@ -832,7 +839,7 @@ propio porque no decide nada del negocio). Las preferencias NO van a la base de 
 | 4. Gastos fijos y Libro de gastos | Implementado | Conceptos, pagos y tasas históricas. Libro de gastos con filtros y CSV. |
 | 5. Descuentos, Cashea y reembolsos | Implementado | Descuentos manuales autorizados y automáticos por medio de pago, conciliación manual de Cashea, reembolsos y ficha con foto opcional. |
 | Compras, Banco y Crédito · primera fase | Implementado | Abonos a proveedores en Bs y US$, Banco por moneda, cuotas, antigüedad y traspaso reversible de saldo a favor. |
-| Compras, Banco y Crédito · segunda fase | Pendiente | Notas y desglose fiscal de compras, transferencias entre monedas, ISLR recibido, intereses, recargos de mora y límites de crédito. |
+| Compras, Banco y Crédito · segunda fase | Parcial | Transferencias entre monedas, ISLR recibido y cargos y límites de crédito implementados. Notas y desglose fiscal de compras pendientes. |
 
 Esta sección reúne las brechas fiscales, las mejoras generales y las decisiones de negocio antes
 repartidas entre «PROVISIONAL», «Próximo paso sugerido» y el plan empresarial. Las prioridades son:
@@ -922,10 +929,9 @@ revisión fiscal quedan también estos trabajos diferidos:
 
 ### P1 · Funcionalidad, datos y seguridad
 
-- [ ] **Identificación de clientes:** admitir pasaporte y revisar la letra C para los RIF que la usen.
-  `Rif.cs` acepta actualmente RIF V/E/J/P/G y cédulas V/E, y solo valida el dígito verificador, no la
-  existencia del contribuyente. No asumir que existe una API pública oficial de consulta; si se agrega
-  verificación, guardar quién la hizo y cuándo.
+- [x] **Identificación de clientes:** Clientes y Ventas admiten pasaporte con prefijo `PAS-` y RIF
+  con prefijo C. Los pasaportes conservan letras y ceros iniciales. Para C se verifica la estructura
+  del documento; queda pendiente corroborar la regla del dígito y la inscripción con el SENIAT.
 - [x] **Devolución de dinero:** desde una nota de crédito se pueden registrar reembolsos parciales
   o totales en Bs o US$ con el permiso de reembolso. El efectivo sale del turno propio, el pago
   bancario genera un egreso y los reembolsos de ventas a crédito consumen el saldo a favor.
@@ -934,15 +940,14 @@ revisión fiscal quedan también estos trabajos diferidos:
 - [ ] **Compras y CxP:** faltan notas del proveedor y desglose de base/IVA y control fiscal.
   Si se cubre todo el ciclo y la organización es agente, agregar libro de compras y
   comprobantes propios de retención de IVA/ISLR.
-- [ ] **ISLR recibido:** registrar retenciones de clientes sobre servicios; no modifican la factura ni
-  el libro de ventas.
+- [x] **ISLR recibido:** se registran y revierten en Cuentas por Cobrar las retenciones de clientes.
 - [x] **Cuotas y seguimiento de crédito:** vencimientos, antigüedad del saldo y aplicación
   reversible del saldo a favor entre cuentas del mismo cliente.
-- [ ] **Crédito:** intereses, recargos de mora y límites.
+- [x] **Crédito:** cargos manuales de intereses y mora, y límites de crédito por cliente.
 - [x] **Banco multimoneda:** saldos por moneda y equivalente referencial en Bs cuando existe
   una tasa compatible. Finanzas también separa las deudas por moneda.
-- [ ] **Transferencias entre monedas:** definir la tasa, los importes de origen y destino y el
-  tratamiento de la diferencia cambiaria.
+- [x] **Transferencias entre monedas:** Banco registra los importes de origen y destino y la tasa
+  de la transferencia.
 - [ ] **Autorización en servicios:** las escrituras del CRUD genérico llaman directamente a
   `IDataSource`; `CanExecute` limita la UI, pero el servicio no revalida el permiso. Llevar esas
   escrituras detrás de servicios de dominio y repetir allí la autorización; aplicarlo también a módulos nuevos.

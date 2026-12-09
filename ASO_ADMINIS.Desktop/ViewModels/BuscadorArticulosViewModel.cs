@@ -30,6 +30,7 @@ namespace ASO_ADMINIS.Desktop.ViewModels;
 public sealed class BuscadorArticulosViewModel : ViewModelBase
 {
     public const string TodasLasCategorias = "Todas las categorías";
+    public const string CategoriaRecetas = "Recetas";
 
     /// <summary>Tope de filas en la lista: más de esto no se lee, se sigue escribiendo.</summary>
     public const int MaximoResultados = 50;
@@ -37,23 +38,31 @@ public sealed class BuscadorArticulosViewModel : ViewModelBase
     private readonly IReadOnlyList<Articulo> _articulos;
     private readonly Action<Articulo, decimal?> _alElegir;
     private readonly FormatoEtiqueta? _etiquetas;
+    private readonly IReadOnlyList<RecetaVenta> _recetas;
+    private readonly Action<RecetaVenta>? _alElegirReceta;
 
     /// <param name="etiquetas">Formato de las etiquetas de balanza; nulo = no se leen.</param>
     public BuscadorArticulosViewModel(IReadOnlyList<Articulo> articulos,
                                       Action<Articulo, decimal?> alElegir,
-                                      FormatoEtiqueta? etiquetas = null)
+                                      FormatoEtiqueta? etiquetas = null,
+                                      IReadOnlyList<RecetaVenta>? recetas = null,
+                                      Action<RecetaVenta>? alElegirReceta = null)
     {
         _articulos = articulos;
         _alElegir = alElegir;
         _etiquetas = etiquetas;
+        _recetas = recetas ?? [];
+        _alElegirReceta = alElegirReceta;
 
-        Categorias = [TodasLasCategorias, .. articulos
-            .Select(a => a.Categoria.Trim())
+        var categorias = articulos.Select(a => a.Categoria.Trim());
+        if (_alElegirReceta is not null)
+            categorias = categorias.Append(CategoriaRecetas);
+        Categorias = [TodasLasCategorias, .. categorias
             .Where(c => c.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(c => c, StringComparer.CurrentCultureIgnoreCase)];
 
-        ElegirCommand = new RelayCommand<Articulo>(a => { if (a is not null) Elegir(a, CantidadEscrita()); });
+        ElegirCommand = new RelayCommand<ResultadoBuscador>(r => { if (r is not null) ElegirResultado(r, CantidadEscrita()); });
         ConfirmarCommand = new RelayCommand(Confirmar);
         BajarCommand = new RelayCommand(() => Mover(+1));
         SubirCommand = new RelayCommand(() => Mover(-1));
@@ -62,7 +71,9 @@ public sealed class BuscadorArticulosViewModel : ViewModelBase
 
     public IReadOnlyList<string> Categorias { get; }
 
-    public ObservableCollection<Articulo> Resultados { get; } = [];
+    public ObservableCollection<ResultadoBuscador> Resultados { get; } = [];
+    public string SugerenciaBusqueda => _alElegirReceta is null
+        ? "Buscar por código, descripción o categoría" : "Buscar artículos, servicios o recetas";
 
     public ICommand ElegirCommand { get; }
     public ICommand ConfirmarCommand { get; }
@@ -121,8 +132,8 @@ public sealed class BuscadorArticulosViewModel : ViewModelBase
         set { if (SetProperty(ref _categoriaSeleccionada, value ?? TodasLasCategorias)) Buscar(abrir: true); }
     }
 
-    private Articulo? _resultadoSeleccionado;
-    public Articulo? ResultadoSeleccionado
+    private ResultadoBuscador? _resultadoSeleccionado;
+    public ResultadoBuscador? ResultadoSeleccionado
     {
         get => _resultadoSeleccionado;
         set => SetProperty(ref _resultadoSeleccionado, value);
@@ -140,19 +151,24 @@ public sealed class BuscadorArticulosViewModel : ViewModelBase
 
     public string AvisoResultados => Resultados.Count switch
     {
+        0 when _alElegirReceta is not null => "Ningún artículo o receta coincide.",
         0 => "Ningún producto coincide. Pruebe con otra palabra, parte del código o la categoría.",
         MaximoResultados => $"Se muestran los primeros {MaximoResultados}: escriba más para afinar.",
+        1 when _alElegirReceta is not null => "1 resultado",
+        var n when _alElegirReceta is not null => $"{n} resultados",
         1 => "1 producto",
         var n => $"{n} productos"
     };
 
     private bool FiltraCategoria => !string.Equals(CategoriaSeleccionada, TodasLasCategorias, StringComparison.Ordinal);
+    private bool FiltraRecetas => _alElegirReceta is not null &&
+        string.Equals(CategoriaSeleccionada, CategoriaRecetas, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Lo que coincide con el texto y la categoría, en el orden en que se muestra.</summary>
     public IReadOnlyList<Articulo> Coincidencias()
     {
         var palabras = Services.Texto.Normalizar(Busqueda).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (palabras.Length == 0 && !FiltraCategoria)
+        if (FiltraRecetas || (palabras.Length == 0 && !FiltraCategoria))
             return [];
 
         var completo = Services.Texto.Normalizar(Busqueda);
@@ -183,13 +199,36 @@ public sealed class BuscadorArticulosViewModel : ViewModelBase
     private void Buscar(bool abrir)
     {
         Resultados.Clear();
-        foreach (var articulo in Coincidencias())
-            Resultados.Add(articulo);
+        var texto = Services.Texto.Normalizar(Busqueda);
+        var articulos = Coincidencias().Select(a => new ResultadoBuscador(a));
+        var filas = articulos.Concat(CoincidenciasRecetas(texto))
+            .OrderBy(r => r.Articulo is { } articulo && Services.Texto.Normalizar(articulo.Codigo) == texto ? 0
+                : r.Receta is { } receta && Services.Texto.Normalizar(receta.Nombre) == texto ? 1 : 2)
+            .Take(MaximoResultados);
+        foreach (var fila in filas)
+            Resultados.Add(fila);
 
         ResultadoSeleccionado = Resultados.FirstOrDefault();
         MostrarResultados = abrir && (Busqueda.Trim().Length > 0 || FiltraCategoria);
         OnPropertyChanged(nameof(HayResultados));
         OnPropertyChanged(nameof(AvisoResultados));
+    }
+
+    private IEnumerable<ResultadoBuscador> CoincidenciasRecetas(string texto)
+    {
+        if (_alElegirReceta is null || CantidadEscrita() is not null ||
+            (FiltraCategoria && !FiltraRecetas) ||
+            (!FiltraCategoria && texto.Length == 0))
+            return [];
+
+        var palabras = texto.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return _recetas.Where(r => r.Activa).OrderBy(r => r.Nombre)
+            .Select(r => new ResultadoBuscador(r))
+            .Where(r =>
+            {
+                var campo = Services.Texto.Normalizar($"{r.Descripcion} receta {CategoriaRecetas}");
+                return palabras.All(p => campo.Contains(p, StringComparison.Ordinal));
+            });
     }
 
     /// <summary>
@@ -203,12 +242,16 @@ public sealed class BuscadorArticulosViewModel : ViewModelBase
             return;
 
         var (cantidad, _) = Separar(Texto);
-        var elegido = cantidad is null
-            ? CodigoExacto() ?? ResultadoSeleccionado ?? Resultados.FirstOrDefault()
-            : CodigoExacto() ?? (Resultados.Count == 1 ? Resultados[0] : null);
+        if (!FiltraRecetas && CodigoExacto() is { } articulo)
+        {
+            Elegir(articulo, cantidad);
+            return;
+        }
+        var elegido = cantidad is null ? ResultadoSeleccionado ?? Resultados.FirstOrDefault()
+            : Resultados.Count == 1 ? Resultados[0] : null;
 
         if (elegido is not null)
-            Elegir(elegido, cantidad);
+            ElegirResultado(elegido, cantidad);
         else if (cantidad is not null)
             Aviso = $"Después de \"{Texto[..(Texto.IndexOf('*') + 1)]}\" escriba el código exacto del producto.";
     }
@@ -239,6 +282,25 @@ public sealed class BuscadorArticulosViewModel : ViewModelBase
     public void Elegir(Articulo articulo, decimal? cantidad = null)
     {
         _alElegir(articulo, cantidad);
+        LimpiarBusqueda();
+    }
+
+    private void ElegirResultado(ResultadoBuscador resultado, decimal? cantidad)
+    {
+        if (resultado.Articulo is { } articulo)
+        {
+            Elegir(articulo, cantidad);
+            return;
+        }
+        if (resultado.Receta is { } receta && _alElegirReceta is { } elegir)
+        {
+            LimpiarBusqueda();
+            elegir(receta);
+        }
+    }
+
+    private void LimpiarBusqueda()
+    {
         Aviso = string.Empty;
 
         // Se limpia para el siguiente; la categoría se conserva (se suele elegir varios de la misma).
@@ -263,4 +325,23 @@ public sealed class BuscadorArticulosViewModel : ViewModelBase
     }
 
     private void Cerrar() => MostrarResultados = false;
+}
+
+public sealed record ResultadoBuscador
+{
+    public ResultadoBuscador(Articulo articulo) => Articulo = articulo;
+    public ResultadoBuscador(RecetaVenta receta) => Receta = receta;
+
+    public Articulo? Articulo { get; }
+    public RecetaVenta? Receta { get; }
+    public string Codigo => Articulo?.Codigo ?? string.Empty;
+    public string Descripcion => Articulo?.Descripcion ?? Receta?.Nombre ?? string.Empty;
+    public string CategoriaTexto => Articulo?.CategoriaTexto ?? "Receta";
+    public string DisponibleTexto => Articulo?.DisponibleTexto ?? string.Empty;
+    public string PrecioVentaTexto => Articulo switch
+    {
+        null => string.Empty,
+        { PrecioVenta: 0m } => "Sin precio",
+        _ => Articulo.PrecioVentaTexto
+    };
 }

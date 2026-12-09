@@ -107,6 +107,8 @@ public class Articulo : IEntidad<int>, IDeOrganizacion, IConVersion
     /// factura no puede cambiarlo (lo hace cumplir <c>VentasService</c>). La factura guarda su
     /// propio snapshot, así que cambiarlo no altera ventas ya hechas.</summary>
     public decimal PrecioVenta { get; set; }
+    public decimal? PorcentajeManoObra { get; set; }
+    public bool EsServicioDeReceta => EsServicio && PorcentajeManoObra.HasValue;
 
     /// <summary>
     /// Alícuota de IVA del artículo. <see cref="PrecioVenta"/> es SIN IVA: el impuesto se suma
@@ -182,7 +184,8 @@ public class Articulo : IEntidad<int>, IDeOrganizacion, IConVersion
     public string ExistenciaTexto => Existencia.ToString("N2");
 
     /// <summary>"20,00 L", o "Servicio": lo que se lee en la lista del buscador de artículos.</summary>
-    public string DisponibleTexto => EsServicio ? "Servicio" : $"{Existencia:N2} {UnidadCorta}";
+    public string DisponibleTexto => EsServicio ? "Servicio"
+        : $"{Existencia.ToString(EsGranel ? "#,0.00##" : "N2")} {UnidadCorta}";
 
     /// <summary>"Sin categoría" en vez de vacío, para la lista del buscador.</summary>
     public string CategoriaTexto => string.IsNullOrWhiteSpace(Categoria) ? "Sin categoría" : Categoria;

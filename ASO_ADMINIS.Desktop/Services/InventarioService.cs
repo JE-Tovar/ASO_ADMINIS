@@ -120,7 +120,14 @@ public sealed class InventarioService
         }
 
         // Un servicio existe para facturarse, y su precio no se cambia en la factura.
-        if (articulo.EsServicio && articulo.PrecioVenta <= 0)
+        if (articulo.PorcentajeManoObra is { } porcentaje &&
+            (!articulo.EsServicio || !RecetasVentaService.PorcentajeValido(porcentaje)))
+        {
+            error = "Configure un porcentaje de mano de obra mayor que cero y hasta 999,99 %.";
+            return false;
+        }
+
+        if (articulo.EsServicio && articulo.PrecioVenta <= 0 && articulo.PorcentajeManoObra is null)
         {
             error = "Indique el precio del servicio (US$, sin IVA).";
             return false;

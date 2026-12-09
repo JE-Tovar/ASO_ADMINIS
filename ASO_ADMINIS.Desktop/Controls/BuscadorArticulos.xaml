@@ -20,9 +20,9 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="3*" />
       <ColumnDefinition Width="12" />
-      <ColumnDefinition Width="220" />
+      <ColumnDefinition Width="*" MaxWidth="220" />
     </Grid.ColumnDefinitions>
 
     <!-- Caja de búsqueda: mismo aspecto que controls:SearchBox, pero más alta (es la entrada principal). -->
@@ -47,11 +47,12 @@
                    FontFamily="{StaticResource AppFont}" FontSize="{StaticResource FsSubtitle}"
                    Foreground="{DynamicResource TextPrimaryBrush}"
                    CaretBrush="{DynamicResource TextPrimaryBrush}"
+                   ToolTip="Escribe una cantidad y el código como 1,25*código."
                    Text="{Binding Texto, UpdateSourceTrigger=PropertyChanged}"
                    PreviewKeyDown="Caja_PreviewKeyDown"
                    GotKeyboardFocus="Caja_GotKeyboardFocus" />
           <TextBlock x:Name="Sugerencia" IsHitTestVisible="False" VerticalAlignment="Center"
-                     Text="Buscar por código, descripción o categoría · 1,25*código para una cantidad"
+                     Text="{Binding SugerenciaBusqueda}" TextTrimming="CharacterEllipsis"
                      FontFamily="{StaticResource AppFont}" FontSize="{StaticResource FsSubtitle}"
                      Foreground="{DynamicResource TextMutedBrush}">
             <TextBlock.Style>
@@ -104,17 +105,17 @@
                 TextElement.FontSize="{StaticResource FsCaption}"
                 Visibility="{Binding HayResultados, Converter={StaticResource BoolToVis}}">
             <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="130" />
+              <ColumnDefinition Width="1.3*" />
+              <ColumnDefinition Width="3.4*" />
+              <ColumnDefinition Width="1.4*" />
+              <ColumnDefinition Width="1.2*" />
               <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="140" />
-              <ColumnDefinition Width="100" />
-              <ColumnDefinition Width="80" />
             </Grid.ColumnDefinitions>
             <TextBlock Grid.Column="0" Text="Código" />
             <TextBlock Grid.Column="1" Text="Descripción" />
             <TextBlock Grid.Column="2" Text="Categoría" />
-            <TextBlock Grid.Column="3" Text="Disponible" HorizontalAlignment="Right" />
-            <TextBlock Grid.Column="4" Text="Precio US$" HorizontalAlignment="Right" />
+            <TextBlock Grid.Column="3" Text="Disponible" TextAlignment="Right" TextWrapping="Wrap" />
+            <TextBlock Grid.Column="4" Text="Precio US$" TextAlignment="Right" TextWrapping="Wrap" />
           </Grid>
 
           <ListBox x:Name="Resultados" Grid.Row="1" MaxHeight="320"
@@ -136,22 +137,21 @@
               <DataTemplate>
                 <Grid Margin="8,4">
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="130" />
+                    <ColumnDefinition Width="1.3*" />
+                    <ColumnDefinition Width="3.4*" />
+                    <ColumnDefinition Width="1.4*" />
+                    <ColumnDefinition Width="1.2*" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="140" />
-                    <ColumnDefinition Width="100" />
-                    <ColumnDefinition Width="80" />
                   </Grid.ColumnDefinitions>
                   <TextBlock Grid.Column="0" Text="{Binding Codigo}" FontWeight="{StaticResource FwMedium}"
-                             Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                             Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,8,0" TextWrapping="Wrap" />
                   <TextBlock Grid.Column="1" Text="{Binding Descripcion}" Margin="0,0,8,0"
-                             Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"
-                             ToolTip="{Binding Descripcion}" />
+                             Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" />
                   <TextBlock Grid.Column="2" Text="{Binding CategoriaTexto}" Margin="0,0,8,0"
-                             Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Grid.Column="3" Text="{Binding DisponibleTexto}" HorizontalAlignment="Right"
+                             Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="3" Text="{Binding DisponibleTexto}" TextAlignment="Right" TextWrapping="Wrap"
                              Foreground="{DynamicResource TextSecondaryBrush}" />
-                  <TextBlock Grid.Column="4" Text="{Binding PrecioVentaTexto}" HorizontalAlignment="Right"
+                  <TextBlock Grid.Column="4" Text="{Binding PrecioVentaTexto}" TextAlignment="Right" TextWrapping="Wrap"
                              Foreground="{DynamicResource TextPrimaryBrush}" />
                 </Grid>
               </DataTemplate>

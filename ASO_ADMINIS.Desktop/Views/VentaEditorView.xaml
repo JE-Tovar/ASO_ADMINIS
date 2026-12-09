@@ -88,7 +88,7 @@
               <ColumnDefinition Width="1.2*" />
             </Grid.ColumnDefinitions>
 
-            <controls:FormField Grid.Column="0" Etiqueta="RIF, C.I. o nombre" Ayuda="{Binding ClienteRifAyuda}">
+            <controls:FormField Grid.Column="0" Etiqueta="Identificación o nombre" Ayuda="{Binding ClienteRifAyuda}">
               <Grid>
                 <TextBox x:Name="CajaRif" Style="{StaticResource FormTextBoxStyle}"
                          Text="{Binding ClienteRif, UpdateSourceTrigger=PropertyChanged}"
@@ -186,12 +186,12 @@
           <controls:BuscadorArticulos Grid.Row="1" Margin="16,0,16,12" DataContext="{Binding Buscador}" />
 
           <TextBlock Grid.Row="2" Margin="16,48,16,0" HorizontalAlignment="Center" TextAlignment="Center"
-                     Text="Busca un artículo o servicio arriba para agregarlo a la factura."
+                     Text="Busca arriba un artículo, servicio o receta."
                      Foreground="{DynamicResource TextMutedBrush}" IsHitTestVisible="False" Panel.ZIndex="1"
                      Visibility="{Binding SinLineas, Converter={StaticResource BoolToVis}}" />
 
           <DataGrid Grid.Row="2" Style="{StaticResource DataGridStyle}"
-                    ItemsSource="{Binding Lineas}"
+                    ItemsSource="{Binding Lineas}" SelectedItem="{Binding LineaSeleccionada}"
                     IsReadOnly="True"
                     VerticalScrollBarVisibility="Auto"
                     HeadersVisibility="Column" CanUserSortColumns="False">
@@ -204,7 +204,17 @@
                   </Style>
                 </controls:ColumnaTexto.ElementStyle>
               </controls:ColumnaTexto>
-              <controls:ColumnaTexto Header="Descripción" Binding="{Binding ArticuloSeleccionado.Descripcion}" Width="30*" MinWidth="180" />
+              <controls:ColumnaTexto Header="Descripción" Binding="{Binding DescripcionTexto}" Width="30*" MinWidth="180">
+                <controls:ColumnaTexto.ElementStyle>
+                  <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding EsDeReceta}" Value="True">
+                        <Setter Property="TextWrapping" Value="Wrap" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </controls:ColumnaTexto.ElementStyle>
+              </controls:ColumnaTexto>
 
               <controls:ColumnaTexto Header="Unidad" Binding="{Binding UnidadTexto}" Width="8*" MinWidth="60" />
 
@@ -218,6 +228,9 @@
                       <TextBox.Style>
                         <Style TargetType="TextBox" BasedOn="{StaticResource LineaTextBoxStyle}">
                           <Style.Triggers>
+                            <DataTrigger Binding="{Binding EsManoDeObra}" Value="True">
+                              <Setter Property="IsReadOnly" Value="True" />
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding SePasa}" Value="True">
                               <Setter Property="Foreground" Value="{DynamicResource DangerTextBrush}" />
                               <Setter Property="ToolTip" Value="No hay tanta existencia de este artículo." />
@@ -271,6 +284,9 @@
             </Button>
             <Button Content="Aplicar descuentos" Style="{StaticResource SecondaryButtonStyle}"
                     Command="{Binding AplicarDescuentosCommand}" />
+            <Button Content="Editar receta" Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding EditarRecetaCommand}"
+                    ToolTip="Para editar una receta, selecciona uno de sus renglones." />
           </WrapPanel>
         </Grid>
       </Border>

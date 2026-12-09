@@ -123,13 +123,13 @@ public sealed partial class VentasService
     {
         var org = Emisora;
         foreach (var linea in factura.Lineas)
-        {
             CalculoFiscal.CalcularLinea(linea, org, factura.TasaCambioUsada, aplicaIva: !factura.EsOrdenEntrega);
-            if (linea.EsCortesia)
-            {
-                linea.Monto = 0m;
-                linea.Iva = 0m;
-            }
+
+        CalcularManoDeObra(factura, org);
+        foreach (var linea in factura.Lineas.Where(l => l.EsCortesia))
+        {
+            linea.Monto = 0m;
+            linea.Iva = 0m;
         }
 
         foreach (var pago in factura.Pagos.Where(p => p.EsDivisa))
@@ -164,10 +164,12 @@ public sealed partial class VentasService
         }
         else
         {
-            foreach (var linea in factura.Lineas)
+            var llevaRecetas = factura.Lineas.Any(l => l.GrupoRecetaId.HasValue);
+            for (var i = 0; i < factura.Lineas.Count; i++)
             {
+                var linea = factura.Lineas[i];
                 linea.DescuentoBs = 0m;
-                linea.RenglonFactura = null;
+                linea.RenglonFactura = llevaRecetas ? i + 1 : null;
             }
         }
 
@@ -343,6 +345,12 @@ public sealed partial class VentasService
             return false;
         }
 
+        if (ErrorRecetas(factura) is { } errorReceta)
+        {
+            error = errorReceta;
+            return false;
+        }
+
         foreach (var linea in factura.Lineas)
         {
             // Un renglón suelto (sin artículo) traería su propio precio. En la factura todo sale
@@ -361,7 +369,7 @@ public sealed partial class VentasService
 
             // El precio no lo decide quien factura: sale del catálogo (FijarDesdeCatalogo). Un
             // artículo sin precio no se vende hasta que se le asigne en su catálogo.
-            if (linea.PrecioUnitarioUsd <= 0)
+            if (linea.PorcentajeManoObra.HasValue ? linea.PrecioUnitario <= 0 : linea.PrecioUnitarioUsd <= 0)
             {
                 error = $"{linea.Descripcion} no tiene precio de venta; asígnelo en " +
                         (linea.EsServicio ? "Ventas · Servicios." : "Inventario · Almacén.");
@@ -487,11 +495,11 @@ public sealed partial class VentasService
     {
         if (string.IsNullOrWhiteSpace(documento.ClienteRif))
         {
-            error = "Indique el RIF o la cédula del cliente.";
+            error = "Indique el RIF, la cédula o el pasaporte del cliente.";
             return false;
         }
 
-        if (Rif.Error(documento.ClienteRif) is { } errorRif)
+        if (IdentificacionCliente.Error(documento.ClienteRif) is { } errorRif)
         {
             error = errorRif;
             return false;
@@ -558,6 +566,7 @@ public sealed partial class VentasService
             var venta = PrepararNueva(borrador, tipo, usuarioId);
             FijarDesdeCatalogo(venta);
             Preparar(venta);
+            ExigirImportesRecetasConfirmados(borrador, venta);
             if (ordenCashea is not null)
             {
                 var actual = _ordenesCashea!.GetById(ordenCashea.Id);
@@ -642,6 +651,7 @@ public sealed partial class VentasService
             throw new InvalidOperationException("Para registrar pagos por punto de venta en contingencia necesitas un turno abierto.");
         FijarDesdeCatalogo(factura);
         Preparar(factura);
+        ExigirImportesRecetasConfirmados(borrador, factura);
         if (!Validar(factura, out var error))
             throw new InvalidOperationException(error);
         FijarAprobaciones(factura);
@@ -765,6 +775,12 @@ public sealed partial class VentasService
         // devolver entre las dos más de lo facturado.
         return EmisionAtomica(() =>
         {
+        if (_ventas.GetById(factura.Id) is { } persistida && persistida.Lineas.Any(l => l.GrupoRecetaId.HasValue))
+        {
+            factura = persistida;
+            if (lineas.Any(d => d.LineaFactura.RenglonFactura is null))
+                throw new InvalidOperationException("Indique el renglón original para cada producto o servicio que se acredita.");
+        }
         ValidarNota(factura, motivo);
 
         var disponible = DisponibleParaDevolver(factura);
@@ -786,6 +802,10 @@ public sealed partial class VentasService
 
             var original = factura.Lineas.SingleOrDefault(l => l.RenglonFactura == numero)
                 ?? throw new InvalidOperationException("El renglón no pertenece a la factura afectada.");
+            if (original.GrupoRecetaId.HasValue && original.PorcentajeManoObra.HasValue && d.Cantidad != 1m)
+                throw new InvalidOperationException("Seleccione si acredita el renglón de mano de obra completo.");
+            if (original.GrupoRecetaId.HasValue && !original.EsServicio && decimal.Round(d.Cantidad, 3) != d.Cantidad)
+                throw new InvalidOperationException("La devolución de material admite hasta tres decimales.");
             var anterior = historial.GetValueOrDefault(numero);
             if (d.Cantidad > original.Cantidad - anterior.Cantidad)
                 throw new InvalidOperationException($"La cantidad solicitada supera lo disponible de {original.Descripcion}.");
@@ -901,6 +921,8 @@ public sealed partial class VentasService
 
             if (!articulo.Activo)
                 throw new InvalidOperationException($"{articulo.Etiqueta} está inactivo y no se puede facturar.");
+            if (linea.GrupoRecetaId is null && articulo.EsServicioDeReceta)
+                throw new InvalidOperationException($"Agregue {articulo.Etiqueta} como parte de una receta. Puede buscar recetas por nombre en Ventas.");
 
             // Se vende solo en la unidad base: factor 1 y el precio del artículo.
             linea.Codigo = articulo.Codigo;
@@ -910,7 +932,12 @@ public sealed partial class VentasService
             linea.Factor = 1m;
             linea.PrecioUnitarioUsd = articulo.PrecioVenta;
             linea.Alicuota = articulo.Alicuota;
+            linea.PorcentajeManoObra = linea.GrupoRecetaId.HasValue && articulo.EsServicio
+                ? articulo.PorcentajeManoObra : null;
         }
+
+        if (ErrorRecetas(factura) is { } error)
+            throw new InvalidOperationException(error);
     }
 
     private Venta PrepararNueva(Venta borrador, TipoDocumentoVenta tipo, int usuarioId)
@@ -948,7 +975,7 @@ public sealed partial class VentasService
         }
         documento.CreadoPorId = usuarioId;
         documento.FechaCreacion = DateTime.Now;
-        documento.ClienteRif = Rif.Normalizar(documento.ClienteRif) ?? documento.ClienteRif.Trim();
+        documento.ClienteRif = IdentificacionCliente.Normalizar(documento.ClienteRif) ?? documento.ClienteRif.Trim();
         documento.ClienteNombre = documento.ClienteNombre.Trim();
         documento.ClienteDireccion = documento.ClienteDireccion.Trim();
         documento.ClienteTelefono = documento.ClienteTelefono.Trim();

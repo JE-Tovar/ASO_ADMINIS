@@ -3,6 +3,7 @@ using System.Diagnostics;
 using ASO_ADMINIS.Desktop.BD;
 using ASO_ADMINIS.Desktop.Models;
 using ASO_ADMINIS.Desktop.Services;
+using ASO_ADMINIS.Desktop.ViewModels;
 using Microsoft.EntityFrameworkCore;
 
 namespace ASO_ADMINIS.Tests;
@@ -185,6 +186,77 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
 
         Assert.True(resultados.Count(r => r.Result == "vendida") == 1, string.Join(" || ", resultados.Select(r => r.Result)));
         Assert.Single(resultados, r => r.Result != "vendida");
+    }
+
+    [FactSql]
+    public void La_factura_con_recetas_recargada_en_sql_acredita_el_renglon_elegido()
+    {
+        var articulos = new SqlArticuloDataSource();
+        var entradas = new SqlEntradaInventarioDataSource();
+        var material = articulos.Add(new Articulo
+        {
+            Codigo = $"MAT-{Guid.NewGuid():N}"[..16], Descripcion = "Aceite de prueba", Unidad = UnidadMedida.Litro,
+            PrecioVenta = 5m, Alicuota = TipoAlicuota.General, Activo = true
+        });
+        var trabajo = articulos.Add(new Articulo
+        {
+            Codigo = $"MO-{Guid.NewGuid():N}"[..16], Descripcion = "Preparación a la medida", Tipo = TipoArticulo.Servicio,
+            PorcentajeManoObra = 30m, Alicuota = TipoAlicuota.Exento, Activo = true
+        });
+        entradas.Add(new EntradaInventario
+        {
+            Numero = $"ENT-{Guid.NewGuid():N}"[..20], Tipo = TipoEntrada.Ajuste, Estado = EstadoEntrada.Registrada,
+            Fecha = DateTime.Today, FechaCreacion = DateTime.Now,
+            Lineas = [new EntradaInventarioLinea { ArticuloId = material.Id, Cantidad = 1m, CantidadPresentacion = 1m, Factor = 1m }]
+        });
+
+        var ventas = ServicioDeVentas();
+        var clientes = new ClientesService(new SqlClienteDataSource(), new SesionTotal());
+        var editor = new VentaEditorViewModel(new Venta(), [material, trabajo], clientes, ventas, 40m)
+        {
+            ClienteRif = "V-11111111", ClienteNombre = "Cliente", ClienteDireccion = "Caracas"
+        };
+        editor.PonerReceta(new RecetaVenta
+        {
+            Nombre = "Primera preparación", ServicioId = trabajo.Id,
+            Materiales = [new MaterialRecetaVenta { ArticuloId = material.Id, Cantidad = 0.125m }]
+        });
+        editor.PonerReceta(new RecetaVenta
+        {
+            Nombre = "Segunda preparación", ServicioId = trabajo.Id,
+            Materiales = [new MaterialRecetaVenta { ArticuloId = material.Id, Cantidad = 0.25m }]
+        });
+        var borrador = editor.ObtenerResultado();
+        borrador.Pagos = [new VentaPago { Metodo = MetodoPago.EfectivoBs, MontoBs = borrador.Total }];
+        var emitida = ventas.EmitirFactura(borrador, 1);
+
+        var fuente = new SqlVentaDataSource();
+        var factura = Assert.IsType<Venta>(fuente.GetById(emitida.Id));
+        var grupos = factura.Lineas.GroupBy(l => l.NombreReceta).OrderBy(g => g.Key).ToArray();
+        Assert.Equal(new int?[] { 1, 2, 3, 4 }, factura.Lineas.Select(l => l.RenglonFactura).Order());
+        Assert.Equal(new[] { "Primera preparación (1)", "Segunda preparación (2)" }, grupos.Select(g => g.Key));
+        var primera = grupos[0];
+        var segunda = grupos[1];
+        var manoObra = Assert.Single(segunda, l => l.EsServicio);
+        var renglonMaterial = Assert.Single(segunda, l => !l.EsServicio);
+        Assert.NotNull(manoObra.GrupoRecetaId);
+        Assert.Equal(renglonMaterial.GrupoRecetaId, manoObra.GrupoRecetaId);
+        Assert.All(primera, l => Assert.NotEqual(l.GrupoRecetaId, manoObra.GrupoRecetaId));
+        Assert.Equal(30m, manoObra.PorcentajeManoObra);
+        Assert.Equal(15m, manoObra.Monto);
+
+        var notaMaterial = ventas.EmitirNotaCredito(factura, [(renglonMaterial, 0.125m)], "Devolución parcial", 1);
+        Assert.Equal(29m, notaMaterial.Total);
+        var entrada = Assert.Single(entradas.GetAll(), e => e.VentaId == notaMaterial.Id);
+        Assert.Equal(0.125m, Assert.Single(entrada.Lineas).Cantidad);
+        var notaTrabajo = ventas.EmitirNotaCredito(factura, [(manoObra, 1m)], "Trabajo no realizado", 1);
+        Assert.Equal(15m, notaTrabajo.Total);
+        Assert.DoesNotContain(entradas.GetAll(), e => e.VentaId == notaTrabajo.Id);
+        var acreditada = Assert.Single(fuente.GetById(notaTrabajo.Id)!.Lineas);
+        Assert.Equal(manoObra.GrupoRecetaId, acreditada.GrupoRecetaId);
+        Assert.Equal(manoObra.RenglonFactura, acreditada.RenglonFactura);
+        var historial = ventas.DevolucionesPorRenglon(factura);
+        Assert.All(primera, l => Assert.False(historial.ContainsKey(l.RenglonFactura!.Value)));
     }
 
     // ---------------------------------------------------------------- Concurrencia optimista

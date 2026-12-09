@@ -42,7 +42,7 @@ public sealed partial class ClientesService
             error = "El límite de crédito debe ser un importe no negativo con hasta dos decimales.";
             return false;
         }
-        if (Rif.Error(cliente.Rif) is { } errorRif)
+        if (IdentificacionCliente.Error(cliente.Rif) is { } errorRif)
         {
             error = errorRif;
             return false;
@@ -56,7 +56,7 @@ public sealed partial class ClientesService
 
         // Un contribuyente (RIF completo) necesita la dirección fiscal en la factura para
         // poder usarla como crédito fiscal.
-        if (Rif.EsRifValido(cliente.Rif) && string.IsNullOrWhiteSpace(cliente.DireccionFiscal))
+        if (IdentificacionCliente.EsRif(cliente.Rif) && string.IsNullOrWhiteSpace(cliente.DireccionFiscal))
         {
             error = "Un cliente con RIF necesita su dirección fiscal: figura en la factura.";
             return false;
@@ -83,15 +83,15 @@ public sealed partial class ClientesService
     /// <summary>"v12345678", "V-12345678" y "V 12.345.678" son la misma persona.</summary>
     public static bool MismaIdentificacion(string? a, string? b)
     {
-        var na = Rif.Normalizar(a);
-        return na is not null && string.Equals(na, Rif.Normalizar(b), StringComparison.Ordinal);
+        var na = IdentificacionCliente.Normalizar(a);
+        return na is not null && string.Equals(na, IdentificacionCliente.Normalizar(b), StringComparison.Ordinal);
     }
 
     // ---------------------------------------------------------------- Búsqueda
 
     /// <summary>El cliente con esa identificación (escrita como sea), o null.</summary>
     public Cliente? PorIdentificacion(string? rifOCedula) =>
-        Rif.Normalizar(rifOCedula) is null
+        IdentificacionCliente.Normalizar(rifOCedula) is null
             ? null
             : _clientes.GetAll().FirstOrDefault(c => MismaIdentificacion(c.Rif, rifOCedula));
 
@@ -137,7 +137,7 @@ public sealed partial class ClientesService
         if (factura.EsConsumidorFinal)
             return null;
 
-        var rif = Rif.Normalizar(factura.ClienteRif);
+        var rif = IdentificacionCliente.Normalizar(factura.ClienteRif);
         if (rif is null)
             return null;
 

@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using ASO_ADMINIS.Desktop.Models;
 using ASO_ADMINIS.Desktop.ViewModels;
 
 namespace ASO_ADMINIS.Desktop.Controls;
@@ -84,9 +83,9 @@ public partial class BuscadorArticulos : UserControl
         while (origen is not null and not ListBoxItem)
             origen = VisualTreeHelper.GetParent(origen);
 
-        if (origen is ListBoxItem { DataContext: Articulo articulo } && Vm is { } vm)
+        if (origen is ListBoxItem { DataContext: ResultadoBuscador resultado } && Vm is { } vm)
         {
-            vm.ElegirCommand.Execute(articulo);
+            vm.ElegirCommand.Execute(resultado);
             Caja.Focus();
             e.Handled = true;
         }

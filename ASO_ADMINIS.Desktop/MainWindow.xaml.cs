@@ -262,6 +262,7 @@ public partial class MainWindow : Window
         {
             ["Ventas.Registro"] = (m, s) => new VentasViewModel(m, s),
             ["Ventas.Servicios"] = (m, s) => new ServiciosViewModel(m, s),
+            ["Ventas.Recetas"] = (m, s) => new RecetasVentaViewModel(m, s),
             ["Ventas.ClientesProveedores"] = (m, s) => new ClientesProveedoresViewModel(m, s),
             ["Ventas.Cierre"] = (m, s) => new CierreViewModel(m, s),
 

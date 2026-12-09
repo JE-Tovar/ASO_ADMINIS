@@ -20,6 +20,7 @@ public class AsoAdminisDbContext : DbContext
     // ---- Ventas ----
     public DbSet<TasaCambio> TasasCambio { get; set; }
     public DbSet<Venta> Ventas { get; set; }
+    public DbSet<RecetaVenta> RecetasVenta { get; set; }
     public DbSet<Cliente> Clientes { get; set; }
     public DbSet<RetencionIvaRecibida> RetencionesIva { get; set; }
     public DbSet<CierreZ> CierresZ { get; set; }
@@ -236,7 +237,7 @@ public class AsoAdminisDbContext : DbContext
             entity.Property(v => v.CajaCodigo).HasMaxLength(20);
             entity.Property(v => v.DocumentoAfectadoNumero).HasMaxLength(30);
             entity.Property(v => v.Concepto).HasMaxLength(300);
-            entity.Property(v => v.ClienteRif).HasMaxLength(15);
+            entity.Property(v => v.ClienteRif).HasMaxLength(34);
             entity.Property(v => v.ClienteNombre).HasMaxLength(200);
             entity.Property(v => v.ClienteDireccion).HasMaxLength(300);
             // Contacto del cliente al emitir (snapshot, como la dirección). Mismas longitudes que Clientes.
@@ -295,6 +296,8 @@ public class AsoAdminisDbContext : DbContext
                 linea.Property(x => x.Monto).HasColumnType("decimal(18,2)");
                 linea.Property(x => x.DescuentoPorcentaje).HasPrecision(5, 2);
                 linea.Property(x => x.DescuentoBs).HasPrecision(18, 2);
+                linea.Property(x => x.NombreReceta).HasMaxLength(100);
+                linea.Property(x => x.PorcentajeManoObra).HasPrecision(5, 2);
                 linea.Property(x => x.Iva).HasColumnType("decimal(18,2)");
 
                 linea.Ignore(x => x.CantidadBase);
@@ -356,7 +359,7 @@ public class AsoAdminisDbContext : DbContext
             entity.HasKey(r => r.Id);
             entity.ToTable("RetencionesIvaRecibidas");
             entity.Property(r => r.VentaNumeroFiscal).HasMaxLength(30);
-            entity.Property(r => r.ClienteRif).IsRequired().HasMaxLength(15);
+            entity.Property(r => r.ClienteRif).IsRequired().HasMaxLength(34);
             entity.Property(r => r.ClienteNombre).HasMaxLength(200);
             entity.Property(r => r.NumeroComprobante).IsRequired().HasMaxLength(20);
             entity.Property(r => r.Porcentaje).HasColumnType("decimal(5,2)");
@@ -456,7 +459,7 @@ public class AsoAdminisDbContext : DbContext
         modelBuilder.Entity<Cliente>(entity =>
         {
             entity.HasKey(c => c.Id);
-            entity.Property(c => c.Rif).IsRequired().HasMaxLength(15);
+            entity.Property(c => c.Rif).IsRequired().HasMaxLength(34);
             entity.Property(c => c.Nombre).IsRequired().HasMaxLength(200);
             entity.Property(c => c.DireccionFiscal).HasMaxLength(300);
             entity.Property(c => c.Telefono).HasMaxLength(40);
@@ -481,6 +484,17 @@ public class AsoAdminisDbContext : DbContext
             entity.Property(a => a.MontoAplicado).HasPrecision(18, 2);
             entity.Property(a => a.MontoBs).HasPrecision(18, 2);
             entity.Property(a => a.TasaBcv).HasPrecision(18, 4);
+        });
+
+        modelBuilder.Entity<RecetaVenta>(entity =>
+        {
+            entity.Property(r => r.Nombre).HasMaxLength(100);
+            entity.HasIndex(r => new { r.OrganizacionId, r.Nombre }).IsUnique();
+            entity.OwnsMany(r => r.Materiales, materiales =>
+            {
+                materiales.ToTable("MaterialesRecetaVenta");
+                materiales.Property(m => m.Cantidad).HasPrecision(18, 3);
+            });
         });
 
         modelBuilder.Entity<FacturaProveedor>(entity =>
@@ -532,7 +546,7 @@ public class AsoAdminisDbContext : DbContext
             entity.Ignore(c => c.ProximoVencimiento);
             entity.HasKey(c => c.Id);
             entity.Property(c => c.NumeroFactura).IsRequired().HasMaxLength(30);
-            entity.Property(c => c.ClienteRif).HasMaxLength(15);
+            entity.Property(c => c.ClienteRif).HasMaxLength(34);
             entity.Property(c => c.ClienteNombre).IsRequired().HasMaxLength(200);
             entity.Property(c => c.TasaCambioEmision).HasColumnType("decimal(18,4)");
             foreach (var monto in new[]
@@ -765,6 +779,7 @@ public class AsoAdminisDbContext : DbContext
             entity.Property(a => a.Notas).HasMaxLength(500);
             entity.Property(a => a.Minimo).HasColumnType("decimal(18,2)").IsRequired();
             entity.Property(a => a.PrecioVenta).HasColumnType("decimal(18,2)").IsRequired();
+            entity.Property(a => a.PorcentajeManoObra).HasPrecision(5, 2);
 
             // Los artículos que ya existían quedan en la general (defaultValue de la migración);
             // el exento se marca a mano.

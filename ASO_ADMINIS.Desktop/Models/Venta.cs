@@ -344,6 +344,11 @@ public class VentaLinea
     public decimal DescuentoPorcentaje { get; set; }
     public decimal DescuentoBs { get; set; }
     public int? RenglonFactura { get; set; }
+    public Guid? GrupoRecetaId { get; set; }
+    public string NombreReceta { get; set; } = string.Empty;
+    public decimal? PorcentajeManoObra { get; set; }
+
+    public string DescripcionConReceta => GrupoRecetaId is null ? Descripcion : $"{Descripcion} · {NombreReceta}";
     internal string AjusteManualTexto => EsCortesia ? "Cortesía"
         : DescuentoBs > 0m && DescuentoPorcentaje > 0m ? $"Manual · {DescuentoPorcentaje:0.##} %" : string.Empty;
 

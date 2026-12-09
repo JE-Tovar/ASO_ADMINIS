@@ -38,7 +38,7 @@
         <DataGrid Style="{StaticResource DataGridStyle}" ItemsSource="{Binding Devoluciones}"
                   IsReadOnly="True" VerticalAlignment="Top" HeadersVisibility="Column" CanUserSortColumns="False">
           <DataGrid.Columns>
-            <controls:ColumnaTexto Header="Artículo" Binding="{Binding Linea.Descripcion}" Width="34*" MinWidth="180" />
+            <controls:ColumnaTexto Header="Artículo o servicio" Binding="{Binding Linea.DescripcionConReceta}" Width="34*" MinWidth="180" />
             <controls:ColumnaTexto Header="Facturado" Binding="{Binding FacturadoTexto}" Width="14*" MinWidth="90" />
             <controls:ColumnaNumero Header="Por devolver" Binding="{Binding DisponibleTexto}" Width="11*" MinWidth="80" />
             <controls:ColumnaNumero Header="Precio Bs" Binding="{Binding Linea.PrecioUnitarioTexto}" Width="11*" MinWidth="80" />
@@ -46,8 +46,22 @@
             <DataGridTemplateColumn Header="Devolver" Width="11*" MinWidth="80">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
-                  <TextBox Style="{StaticResource LineaTextBoxStyle}" TextAlignment="Right"
-                           Text="{Binding Cantidad, UpdateSourceTrigger=PropertyChanged}" />
+                  <Grid>
+                    <TextBox TextAlignment="Right" Text="{Binding Cantidad, UpdateSourceTrigger=PropertyChanged}">
+                      <TextBox.Style>
+                        <Style TargetType="TextBox" BasedOn="{StaticResource LineaTextBoxStyle}">
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding EsManoDeObra}" Value="True">
+                              <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBox.Style>
+                    </TextBox>
+                    <CheckBox Content="Acreditar" IsEnabled="{Binding PuedeAcreditarManoDeObra}"
+                              IsChecked="{Binding AcreditarManoDeObra}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Visibility="{Binding EsManoDeObra, Converter={StaticResource BoolToVis}}" />
+                  </Grid>
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>

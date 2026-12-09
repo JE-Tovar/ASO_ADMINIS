@@ -30,7 +30,7 @@
 
       <TextBlock Text="Cliente" Style="{StaticResource CardTitleStyle}" Margin="0,16,0,0" />
       <UniformGrid Columns="3">
-        <controls:Dato Etiqueta="RIF / C.I." Valor="{Binding ClienteIdentificacion}" Margin="0,0,16,0" />
+        <controls:Dato Etiqueta="Identificación" Valor="{Binding ClienteIdentificacion}" Margin="0,0,16,0" />
         <controls:Dato Etiqueta="Nombre o razón social" Valor="{Binding Documento.ClienteNombre}" Margin="0,0,16,0" />
         <controls:Dato Etiqueta="Dirección" Valor="{Binding Documento.ClienteDireccion}" Margin="0,0,16,0" />
         <controls:Dato Etiqueta="Teléfono" Valor="{Binding Documento.ClienteTelefono}" Margin="0,0,16,0" />
@@ -73,7 +73,7 @@
                 IsReadOnly="True" VerticalAlignment="Top" HeadersVisibility="Column">
         <DataGrid.Columns>
           <controls:ColumnaTexto Header="Código" Binding="{Binding Codigo}" Width="12*" MinWidth="90" />
-          <controls:ColumnaTexto Header="Descripción" Binding="{Binding Descripcion}" Width="34*" MinWidth="180" />
+          <controls:ColumnaTexto Header="Descripción" Binding="{Binding DescripcionConReceta}" Width="34*" MinWidth="180" />
           <controls:ColumnaNumero Header="Cantidad" Binding="{Binding CantidadTexto}" Width="12*" MinWidth="90" />
           <controls:ColumnaNumero Header="Precio Bs" Binding="{Binding PrecioUnitarioTexto}" Width="12*" MinWidth="90" />
           <controls:ColumnaTexto x:Name="ColumnaIva" Header="IVA" Binding="{Binding AlicuotaTexto}" Width="7*" MinWidth="56" />

@@ -22,7 +22,7 @@ public class BuscadorArticulosTests
                                                        FormatoEtiqueta? etiquetas = null) =>
         new(Catalogo, (a, c) => { elegidos?.Add(a); cantidades?.Add(c); }, etiquetas);
 
-    private static int[] Ids(BuscadorArticulosViewModel b) => [.. b.Resultados.Select(a => a.Id)];
+    private static int[] Ids(BuscadorArticulosViewModel b) => [.. b.Resultados.Select(r => r.Articulo!.Id)];
 
     [Fact]
     public void Busca_por_parte_del_codigo()
@@ -53,7 +53,7 @@ public class BuscadorArticulosTests
     {
         var b = Buscador();
         b.Texto = "ace";
-        Assert.Equal(5, b.Resultados[0].Id);   // "ACE" exacto
+        Assert.Equal(5, b.Resultados[0].Articulo!.Id);   // "ACE" exacto
         Assert.Contains(1, Ids(b));            // los ACE-… y "aceite" también salen
         Assert.Contains(3, Ids(b));
     }
@@ -101,6 +101,38 @@ public class BuscadorArticulosTests
         b.Confirmar();
 
         Assert.Equal(4, Assert.Single(elegidos).Id);
+    }
+
+    [Fact]
+    public void Las_plantillas_activas_se_buscan_por_nombre_y_el_codigo_exacto_sigue_eligiendo_el_articulo()
+    {
+        var elegidos = new List<Articulo>();
+        var recetas = new List<RecetaVenta>();
+        var activa = new RecetaVenta { Nombre = "Preparación de aceite" };
+        var recetaAce = new RecetaVenta { Nombre = "ACE" };
+        var b = new BuscadorArticulosViewModel(Catalogo, (a, _) => elegidos.Add(a),
+            recetas: [activa, new RecetaVenta { Nombre = "Preparación antigua", Activa = false }, recetaAce],
+            alElegirReceta: recetas.Add);
+
+        b.Texto = "preparacion";
+        Assert.Same(activa, Assert.Single(b.Resultados).Receta);
+        b.Confirmar();
+        Assert.Same(activa, Assert.Single(recetas));
+
+        b.Texto = "ACE";
+        Assert.NotNull(b.Resultados[0].Articulo);
+        b.Confirmar();
+        Assert.Equal(5, Assert.Single(elegidos).Id);
+        Assert.Single(recetas);
+
+        b.CategoriaSeleccionada = BuscadorArticulosViewModel.CategoriaRecetas;
+        b.Texto = "ACE";
+        b.Confirmar();
+        Assert.Same(recetaAce, recetas.Last());
+        Assert.Single(elegidos);
+        Assert.Equal(new[] { recetaAce, activa }, b.Resultados.Select(r => r.Receta));
+        b.Texto = "nueva receta";
+        Assert.Empty(b.Resultados);
     }
 
     [Fact]
