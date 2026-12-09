@@ -18,7 +18,7 @@ public sealed class CasheaViewModel : PantallaViewModelBase
         LiquidarCommand = new RelayCommand(() => Registrar(false),
             () => _servicio.PuedeConciliar && Seleccionado is { Pendiente: > 0m });
         AjustarCommand = new RelayCommand(() => Registrar(true),
-            () => _servicio.PuedeConciliar && Seleccionado is { AjustesPendientes: > 0m });
+            () => _servicio.PuedeConciliar && Seleccionado is { TieneAjustesPorConfirmar: true });
         Recargar();
     }
 
@@ -59,7 +59,8 @@ public sealed class CasheaViewModel : PantallaViewModelBase
                 ajuste ? OperacionVenta.AjusteCashea : OperacionVenta.Liquidacion, saldo.Factura.NumeroComercial,
                 saldo.Pendiente, _servicio.CuentasActivas(),
                 ajuste ? _servicio.NotasCashea(saldo.Factura.Id) : null,
-                ajuste ? _servicio.AjustePendiente : null);
+                ajuste ? _servicio.AjustePendiente : null,
+                permiteAjusteCero: ajuste && _servicio.UsaOrdenCashea(saldo.Factura.Id));
             if (_dialogos.MostrarEditor(editor))
                 _servicio.RegistrarCashea(saldo.Factura.Id, editor.Nota?.Id, editor.Fecha, editor.Referencia,
                     editor.MontoValor, editor.ComisionValor, editor.Cuenta?.CuentaId);

@@ -69,8 +69,10 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
                                       clientes: _servicioClientes,
                                       rangos: DataSourceFactory.CrearRangosContingencia(),
                                       cuentasPorCobrar: cuentasPorCobrar,
-                                      reglas: new SqlReglaDescuentoPagoDataSource(),
-                                      leerOrganizacion: DataSourceFactory.CrearOrganizaciones().GetById);
+                                      reglas: DataSourceFactory.CrearReglasDescuentoPago(),
+                                      leerOrganizacion: DataSourceFactory.CrearOrganizaciones().GetById,
+                                      ordenesCashea: new SqlOrdenCasheaDataSource(),
+                                      jornadas: DataSourceFactory.CrearJornadasCaja());
 
         _tasaCambio = new TasaCambioService(
             DataSourceFactory.CrearTasasCambio(), DataSourceFactory.CrearProveedorTasaCambio());
@@ -92,9 +94,10 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
 
         TransmitirCommand = new RelayCommand(Transmitir,
             () => _sesionActual.Puede(Permisos.Ventas.Contingencia) && Items.Any(v => v.Estado == EstadoVenta.PendienteTransmitir));
-        ConfigurarDescuentosCommand = new RelayCommand(ConfigurarDescuentos, () => _servicio.PuedeConfigurarDescuentos);
         ReembolsosCommand = new RelayCommand(AbrirReembolsos,
             () => SelectedItem is { Tipo: TipoDocumentoVenta.NotaCredito, Vigente: true } && _operaciones.PuedeReembolsar);
+        OrdenesCasheaCommand = new RelayCommand(() => MostrarOrdenesCashea(),
+            () => _sesionActual.Puede(Permisos.Ventas.Crear));
     }
 
     public ICommand CambiarFiltroCommand { get; }
@@ -102,8 +105,21 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
     public ICommand NotaDebitoCommand { get; }
     public ICommand TransmitirCommand { get; }
     public ICommand RetencionCommand { get; }
-    public ICommand ConfigurarDescuentosCommand { get; }
     public ICommand ReembolsosCommand { get; }
+    public ICommand OrdenesCasheaCommand { get; }
+
+    private void MostrarOrdenesCashea(int? facturaId = null)
+    {
+        var usuario = _sesionActual.UsuarioActual?.Id ?? 0;
+        while (true)
+        {
+            var editor = new OrdenesCasheaViewModel(_servicio, usuario, facturaId, _dialogos);
+            if (!_dialogos.MostrarEditor(editor) || editor.Emitida is not { } factura)
+                return;
+            SeleccionarTrasRecargar(factura.Id);
+            facturaId = factura.Id;
+        }
+    }
 
     private void AbrirReembolsos()
     {
@@ -111,15 +127,6 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
             return;
         try { _dialogos.MostrarEditor(new ReembolsosDetalleViewModel(nota, _operaciones, _dialogos)); }
         catch (InvalidOperationException ex) { _dialogos.Informar("Reembolsos", ex.Message); }
-    }
-
-    private void ConfigurarDescuentos()
-    {
-        var editor = new ReglaDescuentoEditorViewModel(_servicio.ReglasDescuento());
-        if (!_dialogos.MostrarEditor(editor))
-            return;
-        try { _servicio.GuardarReglaDescuento(editor.Metodo.Valor, editor.PorcentajeValor); }
-        catch (InvalidOperationException ex) { _dialogos.Informar("No se pudo guardar el descuento", ex.Message); }
     }
 
     public string EmisorTexto => _servicio.Emisor.EsFiscal
@@ -217,6 +224,8 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
 
         var borrador = editor.ObtenerResultado();
         var usuario = _sesionActual.UsuarioActual?.Id ?? 0;
+        var esCashea = borrador.Pagos.Any(p => p.Metodo == MetodoPago.Cashea);
+        int? facturaCashea = null;
 
         try
         {
@@ -225,8 +234,10 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
                 : _servicio.EmitirFactura(borrador, usuario);
             SeleccionarTrasRecargar(emitida.Id);
             Recargar();
+            if (esCashea)
+                facturaCashea = emitida.Id;
         }
-        catch (InvalidOperationException ex) when (!borrador.EsOrdenEntrega && ex.InnerException is EmisorFiscalException
+        catch (InvalidOperationException ex) when (!esCashea && !borrador.EsOrdenEntrega && ex.InnerException is EmisorFiscalException
                                                    && _sesionActual.Puede(Permisos.Ventas.Contingencia))
         {
             OfrecerContingencia(borrador, ex.Message);
@@ -234,7 +245,8 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
         catch (InvalidOperationException ex)
         {
             _dialogos.Informar(borrador.EsOrdenEntrega
-                ? "No se pudo registrar la orden de entrega" : "No se pudo emitir la factura", ex.Message);
+                ? "No se pudo registrar la orden de entrega" : "No se pudo emitir la factura",
+                esCashea ? $"{ex.Message}\n\nLa inicial permanece registrada. Revise el estado en Órdenes Cashea." : ex.Message);
         }
         catch (Exception ex) when (borrador.EsOrdenEntrega &&
             ex is Microsoft.EntityFrameworkCore.DbUpdateException or Microsoft.Data.SqlClient.SqlException)
@@ -243,6 +255,8 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
             _dialogos.Informar("No se pudo registrar la orden de entrega",
                 "Ocurrió un error al guardar la venta. Vuelva a consultar el registro antes de reintentar.");
         }
+        if (facturaCashea is { } facturaId)
+            MostrarOrdenesCashea(facturaId);
     }
 
     private void OfrecerContingencia(Venta borrador, string error)

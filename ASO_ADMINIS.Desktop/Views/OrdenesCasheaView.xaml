@@ -1,0 +1,35 @@
+<UserControl x:Class="ASO_ADMINIS.Desktop.Views.OrdenesCasheaView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ASO_ADMINIS.Desktop.Controls"
+             Loaded="AlCargar" Unloaded="AlDescargar">
+  <StackPanel>
+    <DataGrid Style="{StaticResource DataGridStyle}" ItemsSource="{Binding Ordenes}"
+              SelectedItem="{Binding Seleccionada}" IsReadOnly="True" AutoGenerateColumns="False" MinHeight="120" MaxHeight="260">
+      <DataGrid.Columns>
+        <controls:ColumnaTexto Header="Orden" Binding="{Binding Numero}" Width="*" />
+        <controls:ColumnaTexto Header="Caja" Binding="{Binding Caja}" Width="*" />
+        <controls:ColumnaTexto Header="Cliente" Binding="{Binding Cliente}" Width="*" />
+        <controls:ColumnaTexto Header="Estado" Binding="{Binding EstadoTexto}" Width="2*" />
+      </DataGrid.Columns>
+    </DataGrid>
+    <controls:FormField Etiqueta="Número fiscal" Margin="0,12,0,0"
+                        Visibility="{Binding ParaVincular, Converter={StaticResource BoolToVis}}">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Copiar número" Click="CopiarNumero"
+                Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" />
+        <TextBox x:Name="NumeroFiscal" Style="{StaticResource FormTextBoxStyle}" IsReadOnly="True"
+                 Text="{Binding Seleccionada.NumeroFiscal, Mode=OneWay}" />
+      </DockPanel>
+    </controls:FormField>
+    <TextBlock Text="Revise el emisor y el diario fiscal de la caja. Si la factura fue emitida, concilie el documento antes de continuar."
+               TextWrapping="Wrap" Margin="0,12,0,0" Foreground="{DynamicResource WarningTextBrush}"
+               Visibility="{Binding EnRevision, Converter={StaticResource BoolToVis}}" />
+    <controls:FormField Etiqueta="Clave maestra de ventas" Margin="0,12,0,0"
+                        Visibility="{Binding PideClave, Converter={StaticResource BoolToVis}}">
+      <PasswordBox x:Name="Clave" Style="{StaticResource FormPasswordBoxStyle}" />
+    </controls:FormField>
+    <CheckBox Margin="0,12,0,4" Content="Verifiqué en el emisor que la factura no se emitió" IsChecked="{Binding Confirmacion}"
+              Visibility="{Binding PideConfirmacion, Converter={StaticResource BoolToVis}}" />
+  </StackPanel>
+</UserControl>

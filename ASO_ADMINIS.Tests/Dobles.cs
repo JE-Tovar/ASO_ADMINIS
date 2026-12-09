@@ -265,6 +265,7 @@ internal sealed class EmisorDePrueba : IEmisorFiscal
 {
     private int _correlativo;
     public int Emisiones => _correlativo;
+    public Exception? Fallo { get; set; }
 
     public string Nombre => "Emisor de prueba";
     public bool TieneReportesXZ => false;
@@ -272,6 +273,8 @@ internal sealed class EmisorDePrueba : IEmisorFiscal
 
     public ResultadoFiscal Emitir(Venta documento, Organizacion emisor)
     {
+        if (Fallo is { } fallo)
+            throw fallo;
         _correlativo++;
         return new ResultadoFiscal($"F{_correlativo:D8}", $"00-{_correlativo:D8}", "PRUEBA", DateTime.Now, null);
     }
@@ -284,7 +287,7 @@ internal sealed class EmisorDePrueba : IEmisorFiscal
 
 internal static class Escenario
 {
-    public const string ClaveMaestra = "Venta2026";
+    public const string ClaveMaestra = "0427";
     private static readonly (string Hash, string Salt) ClaveDePrueba = Passwords.Crear(ClaveMaestra);
 
     public static void ConfigurarClave(Organizacion organizacion) =>
@@ -336,7 +339,8 @@ internal static class Escenario
     /// </summary>
     public static Montaje Montar(VentasEnMemoria ventas, bool abrirTurno = true, IEmisorFiscal? emisor = null,
         ICrudDataSource<ReglaDescuentoPago, int>? reglas = null,
-        ICrudDataSource<AplicacionSaldoCliente, int>? aplicaciones = null)
+        ICrudDataSource<AplicacionSaldoCliente, int>? aplicaciones = null,
+        ICrudDataSource<OrdenCashea, int>? ordenesCashea = null)
     {
         var articulos = new ArticulosEnMemoria();
         var salidas = new SalidasEnMemoria();
@@ -393,7 +397,7 @@ internal static class Escenario
                                          clientes: clientes,
                                          rangos: rangos,
                                          cuentasPorCobrar: cuentasPorCobrar,
-                                         reglas: reglas);
+                                         reglas: reglas, ordenesCashea: ordenesCashea);
         return new Montaje(servicio, articulos, salidas, entradas, fuenteClientes, clientes, sesion,
                            fuenteTurnos, turnos, fuenteCuentas, fuenteCobros, fuenteMovimientosCxc,
                            fuenteCuentasBancarias, fuenteMovimientosBanco, fuenteTasas,

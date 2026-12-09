@@ -373,8 +373,9 @@ digitales** y las **máquinas fiscales** con autorización previa. El papel qued
     siempre `TasaCambioEmision`, no la tasa del cobro. Un recibo en divisa guarda además US$ y la
     tasa BCV usada para convertirlo.
   - **Cobranzas:** parciales o totales, sin sobrepago. Efectivo exige turno abierto propio y entra
-    en su arqueo; los métodos bancarios crean una entrada en Banco por recibo. Anular exige motivo,
-    revierte saldo y asiento, y se bloquea si el turno está cerrado o el asiento conciliado.
+    en su arqueo. Los cobros bancarios del formulario pasan por Banco · Pendientes de ingreso, donde
+    se elige la cuenta de destino. Los recibos vinculados a una entrada de tesorería requieren
+    anular primero esa entrada. La anulación del recibo exige motivo y restituye el saldo.
   - **Cuotas y ajustes:** el calendario en Bs se fija al emitir, después del anticipo. Los
     cobros, las notas de crédito y las retenciones cubren primero las cuotas más antiguas.
     Las notas de débito agregan un cargo. Los saldos a favor pueden aplicarse a otra cuenta
@@ -613,6 +614,12 @@ no había diferencia entre una cuenta de caja y una de oficina. Ahora:
   `SesionActual` se lo quita a un Cajero aunque se lo concedan a mano, y la pantalla de permisos no
   deja marcarlo. El
   botón "Cerrar turno de otro cajero" de Cierre del día solo lo ve quien puede.
+- **Cierre de jornada:** Cerrar turno permite el relevo. Cerrar jornada registra el último arqueo
+  y solicita el Z si el emisor lo requiere. El administrador puede conceder `Ventas.CierreZ`
+  al cajero designado, para su caja asignada. La jornada anterior pendiente bloquea nuevas
+  ventas y aperturas en esa caja. El supervisor puede cerrar un turno vencido sin arqueo con
+  motivo en bitácora. Si el resultado del Z es incierto, se verifica en la máquina antes de
+  registrar el reporte o habilitar un reintento.
 - **`VentasService.PuedeFacturar`**: caja + turno abierto **propio** en esa caja. Solo para la
   factura; notas y contingencia (Supervisor) solo piden caja. La factura guarda `CajaId` y
   `TurnoId`. Sin proveedor de turno (`turno:` nulo en el constructor) no se factura: fail-closed.
@@ -1002,9 +1009,15 @@ No son faltantes universales ni deben presentarse como mandato legal sin confirm
 - [x] **Tasa BCV en las tres fuentes del libro.** Los pagos nuevos guardan la tasa disponible
   para su fecha y el equivalente en Bs. Si falta la tasa, se permite pagar en Bs con aviso y
   se bloquea el pago en US$. Los registros anteriores conservan su tratamiento histórico.
-- [x] **Pagos con Cashea.** La factura de contado registra el anticipo por su medio real y la
-  parte financiada con referencia. Finanzas · Cashea registra liquidaciones y comisiones,
-  ingresa el neto a Banco y permite confirmar ajustes externos por devoluciones.
+- [x] **Pagos con Cashea.** En Emitir factura, el botón Cashea abre el formulario de la orden.
+  El cajero verifica la inicial en el Portal de Aliados y registra sus medios de pago y el monto
+  financiado. Ventas · Órdenes Cashea permite retomar una inicial confirmada y vincular la factura.
+  Ante una emisión incierta, un usuario con permiso de contingencia verifica el emisor y el diario
+  fiscal de la caja antes de habilitar un reintento.
+- [ ] **Piloto Cashea.** Verificar con el comercio una compra, su factura fiscal y una devolución
+  en el Portal de Aliados. Conciliar un reporte real con el extracto antes de definir lotes, comisiones
+  y compensaciones. Finanzas · Cashea usa registro manual por venta y guarda el importe del ajuste
+  confirmado en el portal antes de habilitar el reembolso de una factura del nuevo flujo.
 - [x] **Descuentos al facturar.** Los descuentos manuales por renglón y sobre el subtotal
   requieren la aprobación de un administrador. Los automáticos se aplican al contado con un
   solo medio configurado cuando no hay descuentos manuales. Las notas revierten la base neta,

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using ASO_ADMINIS.Desktop.Configuration;
@@ -16,6 +17,8 @@ namespace ASO_ADMINIS.Desktop;
 /// </summary>
 public partial class MainWindow : Window
 {
+    private bool _cerrandoSesion;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -25,6 +28,7 @@ public partial class MainWindow : Window
         AplicarEscala();
         Ajustes.Cambiaron += AplicarEscala;
         CambiosDeDatos.Ocurrieron += MostrarCaja;
+        Closing += AlSalir;
         Closed += OnCerrada;
 
         Navegar(SeccionDeArranque(), null);
@@ -107,9 +111,13 @@ public partial class MainWindow : Window
         }
 
         Models.Turno? turno = null;
+        string? pendiente = null;
         try
         {
             turno = DataSourceFactory.CrearTurnos().AbiertoDe(caja.Id);
+            var calendario = DataSourceFactory.CrearJornadasCaja();
+            if (calendario.EnCurso(caja.Id) is { } jornada && jornada.Estado != Models.EstadoJornadaCaja.Cerrada)
+                pendiente = calendario.Impedimento(caja);
         }
         catch (Exception ex)
         {
@@ -127,13 +135,62 @@ public partial class MainWindow : Window
         CajaChip.ToolTip = propio
             ? "Tu caja y tu turno abierto. El arqueo se hace en Ventas · Cierre del día."
             : "Para facturar abre tu turno en Ventas · Cierre del día.";
+        if (pendiente is not null)
+        {
+            CajaActualLabel.Text = $"{caja.Codigo} · Cierre pendiente";
+            CajaChip.Tag = "SinTurno";
+            CajaChip.ToolTip = pendiente;
+        }
         CajaChip.Visibility = Visibility.Visible;
     }
 
-    private void OnCerrarSesion(object sender, RoutedEventArgs e) => CerrarSesionYVolverAlLogin();
+    private void OnCerrarSesion(object sender, RoutedEventArgs e)
+    {
+        if (PuedeSalirDeLaCaja())
+            CerrarSesionYVolverAlLogin();
+    }
+
+    private void AlSalir(object? sender, CancelEventArgs e)
+    {
+        if (!_cerrandoSesion && !_saliendo && !_bloqueada)
+            e.Cancel = !PuedeSalirDeLaCaja();
+    }
+
+    private bool PuedeSalirDeLaCaja()
+    {
+        var sesion = SesionActual.Instancia;
+        if (sesion.UsuarioActual is null || sesion.CajaActual is not { } caja ||
+            !sesion.Puede(Permisos.Ver("Ventas.Cierre")))
+            return true;
+        try
+        {
+            var jornada = DataSourceFactory.CrearJornadasCaja().EnCurso(caja.Id);
+            if (jornada is null || jornada.Estado == Models.EstadoJornadaCaja.Cerrada)
+                return true;
+            var aviso = jornada.Estado switch
+            {
+                Models.EstadoJornadaCaja.ZPendiente => "El turno está cerrado y queda un Z pendiente.",
+                Models.EstadoJornadaCaja.ZPorVerificar => "El Z de esta caja quedó por verificar.",
+                _ => "La jornada de esta caja sigue abierta."
+            };
+            var respuesta = MessageBox.Show(this, $"{aviso}\n\n¿Quieres ir a Cierre del día antes de salir?",
+                "Cierre de caja", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.Yes);
+            if (respuesta != MessageBoxResult.Yes)
+                return true;
+            var ventas = ModuloCatalogo.BuscarModulo("Ventas")!;
+            Navegar(ventas, ventas.Submodulos.Single(s => s.Clave == "Ventas.Cierre"));
+            return false;
+        }
+        catch (Exception ex)
+        {
+            Registro.Advertencia(ex, "No se pudo comprobar la jornada al salir");
+            return true;
+        }
+    }
 
     private void CerrarSesionYVolverAlLogin()
     {
+        _cerrandoSesion = true;
         DetenerGuardia();
         Registro.Info("Cierre de sesión");
         SesionActual.Instancia.CerrarSesion();

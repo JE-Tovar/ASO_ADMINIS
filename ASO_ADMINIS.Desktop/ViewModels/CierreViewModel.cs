@@ -21,6 +21,8 @@ public sealed class CierreViewModel : PantallaViewModelBase
 {
     private readonly CierreService _servicio;
     private readonly TurnosService _turnos;
+    private readonly CierreJornadaService _jornadas;
+    private readonly JornadasCaja _calendario;
     private readonly IServicioDialogo _dialogos;
     private readonly ISesionActual _sesion;
 
@@ -29,21 +31,27 @@ public sealed class CierreViewModel : PantallaViewModelBase
     {
     }
 
-    internal CierreViewModel(Modulo modulo, Submodulo submodulo, IServicioDialogo dialogos, ISesionActual sesion)
+    internal CierreViewModel(Modulo modulo, Submodulo submodulo, IServicioDialogo dialogos, ISesionActual sesion,
+        IEmisorFiscal? emisor = null)
         : base(modulo, submodulo)
     {
         _dialogos = dialogos;
         _sesion = sesion;
         _servicio = new CierreService(DataSourceFactory.CrearVentas(), DataSourceFactory.CrearCierresZ(),
-                                      DataSourceFactory.CrearEmisorFiscal(), _sesion);
+                                      emisor ?? DataSourceFactory.CrearEmisorFiscal(), _sesion);
         _turnos = DataSourceFactory.CrearServicioTurnos(_sesion);
+        _calendario = DataSourceFactory.CrearJornadasCaja();
+        _jornadas = new CierreJornadaService(_calendario, _turnos, _servicio, _sesion);
 
         ReporteXCommand = new RelayCommand(ReporteX, () => TieneXZ);
         ProbarEmisorCommand = new RelayCommand(ProbarEmisor);
-        CierreZCommand = new RelayCommand(CierreZ, () => TieneXZ && _sesion.Puede(Permisos.Ventas.CierreZ));
+        CerrarJornadaCommand = new RelayCommand(() => CerrarJornada(), PuedeCerrarJornada);
+        RevisarZCommand = new RelayCommand(RevisarZ, () => PuedeRevisarZ);
+        CerrarSinArqueoCommand = new RelayCommand(() => CerrarJornada(sinArqueo: true), () => PuedeCerrarSinArqueo);
 
         AbrirTurnoCommand = new RelayCommand(AbrirTurno,
-            () => _sesion.CajaActual is not null && TurnoAbierto is null && _sesion.Puede(Permisos.Turnos.Abrir));
+            () => _sesion.CajaActual is not null && TurnoAbierto is null && _sesion.Puede(Permisos.Turnos.Abrir)
+                  && PuedeAbrirJornada());
         CerrarTurnoCommand = new RelayCommand(() => CerrarTurno(TurnoAbierto),
             () => TurnoAbierto is { } t && PuedeCerrar(t));
         // Solo para turnos AJENOS: el propio se cierra con "Cerrar turno" de la tarjeta Mi turno.
@@ -57,12 +65,27 @@ public sealed class CierreViewModel : PantallaViewModelBase
 
     public ICommand ReporteXCommand { get; }
     public ICommand ProbarEmisorCommand { get; }
-    public ICommand CierreZCommand { get; }
+    public ICommand CerrarJornadaCommand { get; }
+    public ICommand RevisarZCommand { get; }
+    public ICommand CerrarSinArqueoCommand { get; }
     public ICommand AbrirTurnoCommand { get; }
     public ICommand CerrarTurnoCommand { get; }
     public ICommand CerrarSeleccionadoCommand { get; }
 
     public bool TieneXZ => _servicio.Emisor.TieneReportesXZ;
+    private JornadaCaja? _jornada;
+    public string AccionJornada => _jornada?.Estado == EstadoJornadaCaja.ZPendiente ? "Completar Z" : "Cerrar jornada";
+    public bool PuedeRevisarZ => _jornada?.Estado == EstadoJornadaCaja.ZPorVerificar && _jornadas.PuedeRevisar;
+    public bool PuedeCerrarSinArqueo => _jornada?.Estado == EstadoJornadaCaja.Abierta && _jornadas.PuedeCerrar &&
+        TurnoAbierto is { } turno && turno.Apertura.Date == _jornada.Dia && _jornadas.PuedeCerrarSinArqueo(turno);
+    public string JornadaTexto => _jornada is not { } j ? "Sin jornada abierta" : j.Estado switch
+    {
+        EstadoJornadaCaja.Cerrada => $"Jornada cerrada · {j.Dia:dd/MM/yyyy}",
+        EstadoJornadaCaja.ZPendiente => $"Z pendiente · {j.Dia:dd/MM/yyyy}",
+        EstadoJornadaCaja.ZPorVerificar => $"Z por verificar · {j.Dia:dd/MM/yyyy}",
+        _ when j.Dia < _calendario.Ahora.Date => $"Cierre pendiente · {j.Dia:dd/MM/yyyy}",
+        _ => $"Jornada abierta · {j.Dia:dd/MM/yyyy}"
+    };
 
     /// <summary>La caja de la sesión (la del usuario, no la de la PC). Vacía si no tiene.</summary>
     public string Caja => _sesion.CajaActual?.Codigo ?? string.Empty;
@@ -142,6 +165,10 @@ public sealed class CierreViewModel : PantallaViewModelBase
     private bool PuedeCerrar(Turno t) =>
         _sesion.Puede(t.UsuarioId == _sesion.UsuarioActual?.Id ? Permisos.Turnos.Cerrar : Permisos.Turnos.CerrarAjeno);
 
+    private bool PuedeAbrirJornada() => _jornada is not { } jornada ||
+        jornada.Estado == EstadoJornadaCaja.Abierta && jornada.Dia == _calendario.Ahora.Date ||
+        jornada.Estado == EstadoJornadaCaja.Cerrada && jornada.Dia < _calendario.Ahora.Date;
+
     private void AbrirTurno()
     {
         if (_sesion.CajaActual is not { } caja)
@@ -219,6 +246,11 @@ public sealed class CierreViewModel : PantallaViewModelBase
             Historial.Add(c);
 
         TurnoAbierto = _turnos.TurnoAbierto();
+        _jornada = _jornadas.Actual;
+        OnPropertyChanged(nameof(JornadaTexto));
+        OnPropertyChanged(nameof(AccionJornada));
+        OnPropertyChanged(nameof(PuedeRevisarZ));
+        OnPropertyChanged(nameof(PuedeCerrarSinArqueo));
 
         var seleccionado = TurnoSeleccionado?.Id;
         Turnos.Clear();
@@ -274,25 +306,77 @@ public sealed class CierreViewModel : PantallaViewModelBase
         }
     }
 
-    private void CierreZ()
+    private bool PuedeCerrarJornada() => _jornadas.PuedeCerrar && _jornada is { } jornada &&
+        (jornada.Estado == EstadoJornadaCaja.ZPendiente ||
+         (jornada.Estado == EstadoJornadaCaja.Abierta && (TurnoAbierto is null || PuedeCerrar(TurnoAbierto))));
+
+    private void CerrarJornada(bool sinArqueo = false)
     {
-        if (!_dialogos.Confirmar("Cierre Z",
-                "El reporte Z cierra el día en la máquina fiscal y pone a cero sus acumulados. No se puede deshacer. ¿Continuar?"))
+        if (_jornada is not { } jornada)
             return;
 
         try
         {
-            var cierre = _servicio.CerrarZ(Caja);
+            CierreZ? cierre;
+            if (jornada.Estado == EstadoJornadaCaja.ZPendiente)
+            {
+                if (!_dialogos.Confirmar("Completar Z", "¿Emitir el reporte Z pendiente de esta caja?"))
+                    return;
+                cierre = _jornadas.CompletarZ(jornada.Id);
+            }
+            else if (TurnoAbierto is not { } turno)
+            {
+                if (!_dialogos.Confirmar("Cerrar jornada", $"¿Cerrar la jornada del {jornada.Dia:dd/MM/yyyy}?"))
+                    return;
+                cierre = _jornadas.Cerrar(jornada.Dia, null, 0m, 0m, string.Empty);
+            }
+            else if (sinArqueo)
+            {
+                var editor = new MotivoEditorViewModel("Cerrar jornada sin arqueo",
+                    $"{turno.CajaCodigo} · {turno.UsuarioNombre} · turno abierto el {turno.AperturaTexto}. Indica por qué no se pudo contar el efectivo.");
+                if (!_dialogos.MostrarEditor(editor))
+                    return;
+                cierre = _jornadas.Cerrar(jornada.Dia, turno, 0m, 0m, editor.Motivo, sinArqueo: true);
+            }
+            else
+            {
+                var (bs, divisa) = _turnos.Esperado(turno);
+                var editor = new CerrarTurnoEditorViewModel(turno, bs, divisa,
+                    esAjeno: turno.UsuarioId != _sesion.UsuarioActual?.Id, cerrarJornada: true, requiereZ: TieneXZ);
+                if (!_dialogos.MostrarEditor(editor))
+                    return;
+                cierre = _jornadas.Cerrar(jornada.Dia, turno, editor.ContadoBsValor, editor.ContadoDivisaValor, editor.Observaciones);
+            }
             Recalcular();
-            _dialogos.Informar($"Reporte Z N° {cierre.NumeroZ}",
-                $"Máquina: {cierre.Documentos} documentos · Bs. {cierre.TotalTexto}\n" +
+            _dialogos.Informar($"Jornada cerrada · {Caja}", cierre is null
+                ? $"Cierre del {jornada.Dia:dd/MM/yyyy} registrado."
+                : $"Reporte Z N° {cierre.NumeroZ}\nMáquina: {cierre.Documentos} documentos · Bs. {cierre.TotalTexto}\n" +
                 $"Sistema: {cierre.DocumentosSistema} documentos · Bs. {cierre.TotalSistemaTexto}\n\n" +
                 (cierre.Cuadra ? "Cuadra." : $"NO CUADRA ({cierre.CuadraTexto}). Revise los documentos del día y el diario fiscal."));
         }
         catch (Exception ex) when (ex is InvalidOperationException or EmisorFiscalException)
         {
-            _dialogos.Informar("No se pudo hacer el cierre Z", ex.Message);
+            Recalcular();
+            _dialogos.Informar("Cierre de jornada pendiente", ex.Message);
         }
+    }
+
+    private void RevisarZ()
+    {
+        if (_jornada is not { } jornada)
+            return;
+        var editor = new RevisarZEditorViewModel(jornada);
+        if (!_dialogos.MostrarEditor(editor))
+            return;
+        try
+        {
+            _jornadas.Revisar(jornada.Id, editor.Motivo, editor.Reporte);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _dialogos.Informar("No se pudo registrar la revisión", ex.Message);
+        }
+        Recalcular();
     }
 
     private static string Texto(ResumenFiscal r) =>

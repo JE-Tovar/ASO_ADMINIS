@@ -344,7 +344,11 @@ public class VentaLinea
     public decimal DescuentoPorcentaje { get; set; }
     public decimal DescuentoBs { get; set; }
     public int? RenglonFactura { get; set; }
-    public string DescuentoTexto => EsCortesia ? "Cortesía" : DescuentoBs > 0 ? DescuentoBs.ToString("N2") : string.Empty;
+    internal string AjusteManualTexto => EsCortesia ? "Cortesía"
+        : DescuentoBs > 0m && DescuentoPorcentaje > 0m ? $"Manual · {DescuentoPorcentaje:0.##} %" : string.Empty;
+
+    public string DescuentoTexto => EsCortesia || DescuentoBs <= 0m ? AjusteManualTexto
+        : AjusteManualTexto.Length > 0 ? $"{AjusteManualTexto} · Bs. {DescuentoBs:N2}" : $"Bs. {DescuentoBs:N2}";
 
     public decimal Iva { get; set; }
 

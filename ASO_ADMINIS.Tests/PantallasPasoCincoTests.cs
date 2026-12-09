@@ -32,6 +32,8 @@ public sealed partial class PantallasPasoCincoTests
                 editor.CondicionSeleccionada = editor.Condiciones.Single(c => c.Valor == CondicionVenta.Credito);
                 editor.NumeroCuotas = "3";
                 Renderizar(new VentaEditorView { DataContext = editor }, 1440, 900);
+                ValidarDescuentoEnRegistroYDetalle();
+                ValidarBotonCashea(app);
 
                 var cuenta = new CuentaBancaria { Id = 1, Nombre = "Banco", Moneda = "Bs" };
                 var cuentaUsd = new CuentaBancaria { Id = 2, Nombre = "Divisas", Moneda = "US$" };
@@ -51,6 +53,10 @@ public sealed partial class PantallasPasoCincoTests
                 foreach (var tipo in Enum.GetValues<OperacionVenta>())
                     RenderizarEditor(app, new OperacionVentaEditorViewModel(tipo, "F0001", 100m, [cuenta]));
                 RenderizarEditor(app, new ReglaDescuentoEditorViewModel([]));
+                RenderizarEditor(app, new RevisarZEditorViewModel(new JornadaCaja
+                {
+                    Dia = DateTime.Today, SerialEmisor = "SIM-Z"
+                }) { Resultado = ResultadoRevisionZ.Emitido });
                 RenderizarEditor(app, new TransferenciaEditorViewModel([cuenta, cuentaUsd], cuenta, _ => 40m)
                 {
                     CuentaDestino = cuentaUsd, Monto = "400", Acreditado = "10", Referencia = "FX-PANTALLA"
@@ -83,6 +89,7 @@ public sealed partial class PantallasPasoCincoTests
                 RenderizarEditor(app, ficha);
                 if (Environment.GetEnvironmentVariable("ASO_PRUEBAS_SQL") == "1")
                 {
+                    ValidarDescuentosEnAdministracion(app);
                     ValidarVistaPreviaAlmacen(png.ToArray());
                     RenderizarFinanzasEnLocalDb();
                     ValidarCajaBancoEnLocalDb(app);
@@ -101,6 +108,163 @@ public sealed partial class PantallasPasoCincoTests
         hilo.Start();
         hilo.Join();
         Assert.Null(error);
+    }
+
+    private static void ValidarDescuentoEnRegistroYDetalle()
+    {
+        var reglas = new FuenteEnMemoria<ReglaDescuentoPago>();
+        reglas.Add(new ReglaDescuentoPago { Metodo = MetodoPago.Zelle, Porcentaje = 5m });
+        var montaje = Escenario.Montar(new VentasEnMemoria(), reglas: reglas);
+        var articulos = montaje.Articulos.GetAll().ToList();
+        var editor = new VentaEditorViewModel(new Venta(), articulos, montaje.Clientes, montaje.Ventas, 40m);
+        editor.AgregarArticulo(articulos.Single(a => a.Id == Escenario.ServicioMezclaId));
+        var pago = editor.Pagos[0];
+        pago.MetodoSeleccionado = pago.MetodosPago.Single(m => m.Valor == MetodoPago.Zelle);
+        pago.Monto = "8";
+
+        var registro = new VentaEditorView { DataContext = editor };
+        Renderizar(registro, 1440, 900);
+        var textosRegistro = Elementos<TextBlock>(registro).Where(texto => texto.Visibility == Visibility.Visible)
+            .Select(texto => texto.Text).ToList();
+        Assert.Contains("Subtotal antes de descuentos e impuestos", textosRegistro);
+        Assert.Contains("Descuento por Zelle · 5 %", textosRegistro);
+        Assert.Contains($"Bs. −{20m:N2}", textosRegistro);
+        Assert.Contains("Subtotal después del descuento", textosRegistro);
+        Assert.Contains($"Bs. {380m:N2}", textosRegistro);
+
+        var detalle = new VentaDetalleView { DataContext = new VentaDetalleViewModel(editor.ObtenerResultado()) };
+        Renderizar(detalle, 1440, 900);
+        Assert.Contains(Elementos<TextBlock>(detalle), texto =>
+            texto.Visibility == Visibility.Visible && texto.Text == "Descuento por Zelle · 5 %");
+    }
+
+    private static void ValidarBotonCashea(Application app)
+    {
+        var reglas = new FuenteEnMemoria<ReglaDescuentoPago>();
+        reglas.Add(new ReglaDescuentoPago { Metodo = MetodoPago.EfectivoBs, Porcentaje = 10m });
+        var montaje = Escenario.Montar(new VentasEnMemoria(), reglas: reglas,
+            ordenesCashea: new FuenteEnMemoria<OrdenCashea>());
+        var articulos = montaje.Articulos.GetAll().ToList();
+        var dialogo = new DialogosPiloto(app);
+        var factura = new VentaEditorViewModel(Escenario.Borrador(), articulos, montaje.Clientes,
+            montaje.Ventas, 40m, dialogos: dialogo);
+        factura.AgregarArticulo(articulos.First(a => a.Tipo == TipoArticulo.Servicio));
+        var vistaFactura = new VentaEditorView { DataContext = factura };
+        Renderizar(vistaFactura, 1440, 900);
+        var boton = Elementos<Button>(vistaFactura).Single(b => b.Command == factura.HabilitarCasheaCommand);
+        Assert.Equal(Visibility.Visible, boton.Visibility);
+        Assert.True(boton.Command.CanExecute(boton.CommandParameter));
+        montaje.OrganizacionActual.ContribuyenteEspecial = true;
+        dialogo.Preparar<OrdenCasheaEditorViewModel>(e =>
+        {
+            e.Inicial = "100";
+            Assert.Equal(300m, decimal.Parse(e.Financiado));
+            var efectivo = e.Pagos[0];
+            efectivo.MetodoSeleccionado = efectivo.MetodosPago.Single(m => m.Valor == MetodoPago.EfectivoBs);
+            efectivo.Monto = "100";
+            Assert.Equal(300m, decimal.Parse(e.Financiado));
+            efectivo.Monto = string.Empty;
+            e.AgregarPagoCommand.Execute(null);
+            var pago = e.Pagos.Last();
+            pago.MetodoSeleccionado = pago.MetodosPago.Single(m => m.Valor == MetodoPago.EfectivoDivisa);
+            pago.Monto = "2";
+            Assert.Equal(302.40m, decimal.Parse(e.Financiado));
+            var vistaCashea = RenderizarEditor(app, e);
+            var restoDivisas = Elementos<Button>(vistaCashea).Single(b =>
+                Equals(b.Content, "Cobrar el resto") && ReferenceEquals(b.CommandParameter, pago));
+            Assert.True(restoDivisas.Command!.CanExecute(pago));
+            restoDivisas.Command.Execute(pago);
+            Assert.Equal(2.5m, pago.MontoValor);
+            e.Inicial = "120";
+            var debito = e.Pagos.First();
+            debito.MetodoSeleccionado = debito.MetodosPago.Single(m => m.Valor == MetodoPago.Debito);
+            Assert.True(e.CobrarRestoCommand.CanExecute(debito));
+            e.CobrarRestoCommand.Execute(debito);
+            Assert.Equal(20m, debito.MontoValor);
+            Assert.Equal(2.5m, pago.MontoValor);
+            Assert.False(e.CobrarRestoCommand.CanExecute(debito));
+        }, aceptar: false);
+        boton.Command.Execute(boton.CommandParameter);
+        Assert.DoesNotContain(factura.Pagos, p => p.EsPagoCashea);
+
+        var borradorOrden = Escenario.Borrador();
+        borradorOrden.Tipo = TipoDocumentoVenta.OrdenEntrega;
+        var orden = new VentaEditorViewModel(borradorOrden, articulos, montaje.Clientes, montaje.Ventas, 40m);
+        orden.AgregarArticulo(articulos.First(a => a.Tipo == TipoArticulo.Servicio));
+        var vistaOrden = new VentaEditorView { DataContext = orden };
+        Renderizar(vistaOrden, 1440, 900);
+        var botonOrden = Elementos<Button>(vistaOrden).Single(b => b.Command == orden.HabilitarCasheaCommand);
+        Assert.Equal(Visibility.Collapsed, botonOrden.Visibility);
+        Assert.False(botonOrden.Command.CanExecute(botonOrden.CommandParameter));
+        RenderizarEditor(app, new OrdenesCasheaViewModel(montaje.Ventas, 1, null, dialogo));
+        RenderizarEditor(app, new ConfirmacionPagoCasheaViewModel("CAS-01", 100m, 300m));
+        RenderizarEditor(app, new ConfirmacionVinculoCasheaViewModel("CAS-01", "FAC-01"));
+    }
+
+    private static void ValidarDescuentosEnAdministracion(Application app)
+    {
+        var reglas = new FuenteEnMemoria<ReglaDescuentoPago>();
+        reglas.Add(new ReglaDescuentoPago { Metodo = MetodoPago.EfectivoBs, Porcentaje = 10m });
+        reglas.Add(new ReglaDescuentoPago { Metodo = MetodoPago.Zelle, Porcentaje = 5.5m });
+        var sesion = new SesionTotal();
+        var organizacion = new Organizacion { Id = 1 };
+        sesion.UsuarioActual!.OrganizacionId = organizacion.Id;
+        sesion.UsuarioActual.Rol = Rol.AdministradorOrganizacion;
+        var servicio = new DescuentosPorPagoService(reglas, sesion, () => organizacion);
+        var dialogo = new DialogosPiloto(app);
+        var administracion = new AdministracionViewModel(ModuloCatalogo.Administracion, dialogo, sesion, servicio);
+        var vista = new AdministracionView { DataContext = administracion };
+        Renderizar(vista, 1200, 800);
+        var pestana = Elementos<RadioButton>(vista).Single(b => Equals(b.Content, "Ventas"));
+        Assert.Equal(Visibility.Visible, pestana.Visibility);
+        pestana.SetCurrentValue(RadioButton.IsCheckedProperty, true);
+        Renderizar(vista, 1200, 800);
+        Assert.True(administracion.MostrarVentas);
+        var tabla = Assert.IsType<DataGrid>(vista.FindName("TablaDescuentos"));
+        var estado = Assert.IsType<TextBlock>(vista.FindName("EstadoDescuentos"));
+        Assert.Equal(Visibility.Visible, tabla.Visibility);
+        Assert.Equal(Visibility.Collapsed, estado.Visibility);
+        Assert.Collection(tabla.Items.Cast<AdministracionViewModel.FilaDescuentoPago>(),
+            fila => Assert.Equal(new AdministracionViewModel.FilaDescuentoPago("Efectivo Bs", 10m), fila),
+            fila => Assert.Equal(new AdministracionViewModel.FilaDescuentoPago("Zelle", 5.5m), fila));
+        Assert.Equal("Zelle", Assert.IsType<TextBlock>(tabla.Columns[0].GetCellContent(tabla.Items[1])).Text);
+        Assert.Matches(@"^5[.,]5$", Assert.IsType<TextBlock>(tabla.Columns[1].GetCellContent(tabla.Items[1])).Text);
+
+        dialogo.Preparar<ReglaDescuentoEditorViewModel>(e =>
+        {
+            Assert.Equal(10m, e.PorcentajeValor);
+            e.Porcentaje = "15";
+        });
+        Pulsar(vista, "Configurar descuentos");
+        Assert.Equal(15m, reglas.GetAll().Single(r => r.Metodo == MetodoPago.EfectivoBs).Porcentaje);
+        Assert.Equal(new AdministracionViewModel.FilaDescuentoPago("Efectivo Bs", 15m), tabla.Items[0]);
+
+        dialogo.Preparar<ReglaDescuentoEditorViewModel>(e => e.Porcentaje = "0");
+        Pulsar(vista, "Configurar descuentos");
+        var restante = Assert.Single(tabla.Items.Cast<AdministracionViewModel.FilaDescuentoPago>());
+        Assert.Equal(new AdministracionViewModel.FilaDescuentoPago("Zelle", 5.5m), restante);
+
+        servicio.Guardar(MetodoPago.Zelle, 0m);
+        administracion.Recargar();
+        Renderizar(vista, 1200, 800);
+        Assert.Empty(reglas.GetAll());
+        Assert.Empty(tabla.Items);
+        Assert.Equal(Visibility.Collapsed, tabla.Visibility);
+        Assert.Equal(Visibility.Visible, estado.Visibility);
+        Assert.Equal("No hay descuentos configurados.", estado.Text);
+
+        sesion.UsuarioActual.Rol = Rol.Supervisor;
+        var comoSupervisor = new AdministracionViewModel(ModuloCatalogo.Administracion, dialogo, sesion, servicio);
+        var vistaSupervisor = new AdministracionView { DataContext = comoSupervisor };
+        Renderizar(vistaSupervisor, 1200, 800);
+        var pestanaRestringida = Elementos<RadioButton>(vistaSupervisor).Single(b => Equals(b.Content, "Ventas"));
+        Assert.Equal(Visibility.Collapsed, pestanaRestringida.Visibility);
+        Assert.False(comoSupervisor.ConfigurarDescuentosCommand.CanExecute(null));
+        Assert.Throws<InvalidOperationException>(() => servicio.Guardar(MetodoPago.EfectivoBs, 5m));
+
+        var configuracion = new ConfiguracionView { DataContext = new ConfiguracionViewModel(ModuloCatalogo.Configuracion) };
+        Renderizar(configuracion, 1200, 800);
+        Assert.DoesNotContain(Elementos<RadioButton>(configuracion), b => Equals(b.Content, "Ventas"));
     }
 
     private static void ValidarVistaPreviaAlmacen(byte[] png)

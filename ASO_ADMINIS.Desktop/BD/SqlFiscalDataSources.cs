@@ -3,6 +3,8 @@ using ASO_ADMINIS.Desktop.Services;
 
 namespace ASO_ADMINIS.Desktop.BD;
 
+public sealed class SqlJornadaCajaDataSource : SqlCrudDataSource<JornadaCaja, int>;
+
 public class SqlRetencionIvaDataSource : SqlCrudDataSource<RetencionIvaRecibida, int>, IRetencionIvaDataSource
 {
 }

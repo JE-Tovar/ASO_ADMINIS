@@ -13,6 +13,8 @@
     <TextBlock Text="{Binding AvisoAjeno}" FontSize="{StaticResource FsCaption}" TextWrapping="Wrap"
                Foreground="{DynamicResource WarningTextBrush}" Margin="0,8,0,0"
                Visibility="{Binding HayAvisoAjeno, Converter={StaticResource BoolToVis}}" />
+    <TextBlock Text="{Binding AvisoJornada}" TextWrapping="Wrap" Margin="0,8,0,0"
+               Visibility="{Binding AvisoJornada, Converter={StaticResource TextoAVis}}" />
 
     <Grid Margin="0,8,0,0">
       <Grid.ColumnDefinitions>

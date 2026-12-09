@@ -3,7 +3,10 @@ using ASO_ADMINIS.Desktop.Models;
 namespace ASO_ADMINIS.Desktop.Services;
 
 public sealed record SaldoCashea(Venta Factura, decimal Financiado, decimal Pendiente,
-    decimal AjustesPendientes, decimal Compensado);
+    decimal AjustesPendientes, decimal Compensado, bool TieneAjustesPorConfirmar)
+{
+    public string ReferenciaCashea => Factura.Pagos.First(p => p.Metodo == MetodoPago.Cashea).Referencia;
+}
 
 public sealed class OperacionesVentaService(
     IVentaDataSource ventas,
@@ -13,7 +16,8 @@ public sealed class OperacionesVentaService(
     TurnosService turnos,
     CuentasPorCobrarService cuentas,
     ITasaCambioDataSource tasas,
-    ISesionActual sesion)
+    ISesionActual sesion,
+    ICrudDataSource<OrdenCashea, int>? ordenesCashea = null)
 {
     public bool PuedeReembolsar => sesion.Puede(Permisos.Ventas.Reembolsar);
     public bool PuedeConciliar => sesion.Puede(Permisos.Ventas.ConciliarCashea);
@@ -37,16 +41,23 @@ public sealed class OperacionesVentaService(
         Exigir(PuedeConciliar);
         var documentos = ventas.GetAll().Where(v => v.Vigente && !v.EsHistorico).ToList();
         var movimientos = cashea.GetAll().ToLookup(m => m.FacturaId);
+        var facturasPortal = ordenesCashea?.GetAll().Select(o => o.FacturaId).ToHashSet() ?? [];
         var notas = documentos.Where(v => v.Tipo == TipoDocumentoVenta.NotaCredito && v.DocumentoAfectadoId.HasValue)
             .ToLookup(v => v.DocumentoAfectadoId!.Value);
         return documentos.Where(v => v.EsVentaComercial && Financiado(v) > 0m)
             .OrderByDescending(v => v.Fecha)
             .Select(v =>
             {
-                var ajustes = notas[v.Id].Sum(n => ParteCashea(v, n, notas[v.Id]));
                 var confirmados = movimientos[v.Id].Where(m => m.NotaCreditoId.HasValue).ToList();
+                var pendientes = facturasPortal.Contains(v.Id)
+                    ? notas[v.Id].Where(n => !confirmados.Any(m => m.NotaCreditoId == n.Id)).ToList()
+                    : notas[v.Id].Where(n => ParteCashea(v, n, notas[v.Id]) >
+                        confirmados.Where(m => m.NotaCreditoId == n.Id).Sum(m => m.MontoBs)).ToList();
+                var ajustes = facturasPortal.Contains(v.Id)
+                    ? Math.Min(pendientes.Sum(n => n.Total), Financiado(v) - confirmados.Sum(m => m.MontoBs))
+                    : notas[v.Id].Sum(n => ParteCashea(v, n, notas[v.Id])) - confirmados.Sum(m => m.MontoBs);
                 return new SaldoCashea(v, Financiado(v), PendienteCashea(v, movimientos[v.Id]),
-                    Math.Max(0m, ajustes - confirmados.Sum(m => m.MontoBs)), confirmados.Sum(m => m.CompensadoBs));
+                    Math.Max(0m, ajustes), confirmados.Sum(m => m.CompensadoBs), pendientes.Count > 0);
             }).ToList();
     }
 
@@ -56,6 +67,8 @@ public sealed class OperacionesVentaService(
         var factura = VentaComercial(facturaId);
         var notas = Notas(facturaId);
         var ajustes = cashea.GetAll().Where(m => m.FacturaId == facturaId).ToList();
+        if (UsaOrdenCashea(facturaId))
+            return notas.Where(n => !ajustes.Any(m => m.NotaCreditoId == n.Id)).ToList();
         return notas.Where(n => ParteCashea(factura, n, notas) >
             ajustes.Where(m => m.NotaCreditoId == n.Id).Sum(m => m.MontoBs)).ToList();
     }
@@ -64,6 +77,12 @@ public sealed class OperacionesVentaService(
     {
         Exigir(PuedeConciliar);
         var (nota, factura) = Documentos(notaId);
+        if (UsaOrdenCashea(factura.Id))
+        {
+            var ajustes = cashea.GetAll().Where(m => m.FacturaId == factura.Id && m.NotaCreditoId.HasValue).ToList();
+            return ajustes.Any(m => m.NotaCreditoId == notaId) ? 0m :
+                Math.Max(0m, Math.Min(nota.Total, Financiado(factura) - ajustes.Sum(m => m.MontoBs)));
+        }
         return Math.Max(0m, ParteCashea(factura, nota, Notas(factura.Id)) -
             cashea.GetAll().Where(m => m.NotaCreditoId == notaId).Sum(m => m.MontoBs));
     }
@@ -81,8 +100,15 @@ public sealed class OperacionesVentaService(
             referencia = referencia.Trim();
             if (referencia.Length is 0 or > 60)
                 throw new InvalidOperationException("Indique una referencia de hasta 60 caracteres.");
-            monto = Positivo(monto);
             var movimientos = cashea.GetAll().Where(m => m.FacturaId == facturaId).ToList();
+            var esAjustePortal = notaId.HasValue && UsaOrdenCashea(facturaId);
+            if (esAjustePortal)
+            {
+                if (!TesoreriaService.EsMonto(monto) || movimientos.Any(m => m.NotaCreditoId == notaId))
+                    throw new InvalidOperationException("Indique el importe confirmado por Cashea para una nota pendiente.");
+            }
+            else
+                monto = Positivo(monto);
             if (movimientos.Any(m => m.Referencia.Equals(referencia, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("Ya se registró esta referencia para la venta.");
 
@@ -107,6 +133,8 @@ public sealed class OperacionesVentaService(
                 if (comision < 0m || comision >= monto || CalculoFiscal.Redondear(comision) != comision)
                     throw new InvalidOperationException("La comisión debe ser menor que el bruto y tener hasta dos decimales.");
                 ValidarCuenta(cuentaId, MonedaGasto.Bs, fecha);
+                if (banco.EntradasConReferencia(cuentaId!.Value, fecha, referencia).Count != 0)
+                    throw new InvalidOperationException("La referencia ya tiene una entrada en Banco para esa cuenta y fecha.");
                 movimiento.CuentaId = cuentaId;
                 movimiento.ComisionBs = comision;
                 movimiento.ReducePendienteBs = monto;
@@ -125,7 +153,16 @@ public sealed class OperacionesVentaService(
         var anteriores = reembolsos.GetAll().Where(r => r.FacturaId == factura.Id && r.FechaAnulacion is null).ToList();
         var cuenta = cuentas.DeLaFactura(factura.Id);
         var cobrado = factura.Pagos.Where(p => p.Metodo != MetodoPago.Cashea).Sum(p => p.MontoBs) - factura.Vuelto;
-        var limiteNota = nota.Total - ParteCashea(factura, nota, Notas(factura.Id));
+        decimal limiteNota;
+        if (UsaOrdenCashea(factura.Id))
+        {
+            var ajuste = cashea.GetAll().SingleOrDefault(m => m.NotaCreditoId == notaId);
+            if (ajuste is null)
+                return 0m;
+            limiteNota = nota.Total - ajuste.MontoBs;
+        }
+        else
+            limiteNota = nota.Total - ParteCashea(factura, nota, Notas(factura.Id));
         if (cuenta is not null)
         {
             var movimientos = cuentas.Movimientos(cuenta.Id);
@@ -233,6 +270,8 @@ public sealed class OperacionesVentaService(
 
     private static decimal Financiado(Venta factura) =>
         factura.Pagos.Where(p => p.Metodo == MetodoPago.Cashea).Sum(p => p.MontoBs);
+
+    internal bool UsaOrdenCashea(int facturaId) => ordenesCashea?.GetAll().Any(o => o.FacturaId == facturaId) == true;
 
     private static decimal PendienteCashea(Venta factura, IEnumerable<MovimientoCashea> movimientos) =>
         Math.Max(0m, Financiado(factura) - movimientos.Sum(m => m.ReducePendienteBs));

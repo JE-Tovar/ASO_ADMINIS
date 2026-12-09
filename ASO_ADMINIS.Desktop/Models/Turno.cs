@@ -42,6 +42,7 @@ public class Turno : IEntidad<int>, IDeOrganizacion, IConVersion
 
     // ---- Cierre (arqueo) ----
     public DateTime? Cierre { get; set; }
+    public bool SinArqueo { get; set; }
     public decimal EsperadoBs { get; set; }
     public decimal EsperadoDivisa { get; set; }
     public decimal ContadoBs { get; set; }
@@ -61,18 +62,18 @@ public class Turno : IEntidad<int>, IDeOrganizacion, IConVersion
     public decimal DiferenciaBs => ContadoBs - EsperadoBs;
     public decimal DiferenciaDivisa => ContadoDivisa - EsperadoDivisa;
 
-    public string EstadoTexto => EstaAbierto ? "Abierto" : "Cerrado";
+    public string EstadoTexto => EstaAbierto ? "Abierto" : SinArqueo ? "Cerrado sin arqueo" : "Cerrado";
     public string AperturaTexto => Apertura.ToString("dd/MM/yyyy HH:mm");
     public string CierreTexto => Cierre?.ToString("dd/MM/yyyy HH:mm") ?? "—";
     public string FondoTexto => FondoDivisa > 0 ? $"{FondoBs:N2}  (US$ {FondoDivisa:N2})" : FondoBs.ToString("N2");
 
-    public string DiferenciaTexto => EstaAbierto
+    public string DiferenciaTexto => EstaAbierto || SinArqueo
         ? "—"
         : DiferenciaDivisa != 0
             ? $"{DiferenciaBs:N2}  (US$ {DiferenciaDivisa:N2})"
             : DiferenciaBs.ToString("N2");
 
-    public bool Cuadra => !EstaAbierto && DiferenciaBs == 0 && DiferenciaDivisa == 0;
+    public bool Cuadra => !EstaAbierto && !SinArqueo && DiferenciaBs == 0 && DiferenciaDivisa == 0;
 
     public Turno Clonar() => (Turno)MemberwiseClone();
 }

@@ -21,6 +21,7 @@ public sealed partial class CuentasPorCobrarService
     private readonly TesoreriaService? _tesoreria;
     private readonly ICrudDataSource<CargoCliente, int>? _cargos;
     private readonly ICrudDataSource<RetencionIslrRecibida, int>? _retencionesIslr;
+    private readonly JornadasCaja? _jornadas;
 
     public CuentasPorCobrarService(
         ICuentaPorCobrarDataSource cuentas,
@@ -35,7 +36,8 @@ public sealed partial class CuentasPorCobrarService
         ICrudDataSource<AplicacionSaldoCliente, int>? aplicaciones = null,
         TesoreriaService? tesoreria = null,
         ICrudDataSource<CargoCliente, int>? cargos = null,
-        ICrudDataSource<RetencionIslrRecibida, int>? retencionesIslr = null)
+        ICrudDataSource<RetencionIslrRecibida, int>? retencionesIslr = null,
+        JornadasCaja? jornadas = null)
     {
         _cuentas = cuentas;
         _cobros = cobros;
@@ -50,6 +52,7 @@ public sealed partial class CuentasPorCobrarService
         _tesoreria = tesoreria;
         _cargos = cargos;
         _retencionesIslr = retencionesIslr;
+        _jornadas = jornadas;
     }
 
     public CuentaPorCobrar? DeLaFactura(int ventaId) => _cuentas.GetByVenta(ventaId);
@@ -71,8 +74,6 @@ public sealed partial class CuentasPorCobrarService
             .ToLookup(m => m.CuentaPorCobrarId);
         return cuentas.ToDictionary(c => c.Id, c => PlanCuotasCredito.Cuotas(c, cargos[c.Id]));
     }
-
-    public IReadOnlyList<CuentaBancaria> CuentasActivas() => _banco.CuentasActivas();
 
     public decimal TasaParaCobro(DateTime fecha) => _tasas.GetAll()
         .Where(t => t.Fecha.Date <= fecha.Date && t.Valor > 0)
@@ -186,7 +187,8 @@ public sealed partial class CuentasPorCobrarService
             datos.Numero = SiguienteNumero();
             datos.Fecha = datos.Fecha.Date;
             datos.TasaCambio = tasa;
-            datos.Referencia = (datos.Referencia ?? string.Empty).Trim();
+            var esPunto = TesoreriaService.EsPagoPunto(datos.Metodo);
+            datos.Referencia = esPunto ? string.Empty : (datos.Referencia ?? string.Empty).Trim();
             datos.Estado = EstadoCobroCliente.Vigente;
             datos.CreadoPorId = usuarioId;
             datos.FechaCreacion = DateTime.Now;
@@ -195,7 +197,6 @@ public sealed partial class CuentasPorCobrarService
             datos.CajaId = null;
             datos.TurnoId = null;
 
-            var esPunto = TesoreriaService.EsPagoPunto(datos.Metodo);
             if (datos.EsEfectivo || esPunto)
             {
                 var turno = TurnoActualPropio(esPunto ? "por punto de venta" : "en efectivo");
@@ -204,10 +205,10 @@ public sealed partial class CuentasPorCobrarService
                 datos.CajaId = turno.CajaId;
                 datos.TurnoId = turno.Id;
             }
-            if (TesoreriaService.EsPagoBancario(datos.Metodo))
+            if (TesoreriaService.EsPagoDirecto(datos.Metodo) && cuentaBancariaSolicitada is { } cuentaId)
             {
-                var bancaria = _cuentasBancarias.GetById(cuentaBancariaSolicitada ?? 0)
-                    ?? throw new InvalidOperationException("Seleccione la cuenta bancaria de destino.");
+                var bancaria = _cuentasBancarias.GetById(cuentaId)
+                    ?? throw new InvalidOperationException("La cuenta bancaria de destino no existe.");
                 if (!bancaria.Activa)
                     throw new InvalidOperationException($"La cuenta {bancaria.Nombre} está cerrada.");
                 if (!TesoreriaService.CoincideMoneda(TesoreriaService.MonedaDe(datos.Metodo), bancaria.Moneda))
@@ -218,7 +219,7 @@ public sealed partial class CuentasPorCobrarService
             }
 
             _cobros.Add(datos);
-            if (datos.CuentaBancariaId is not null && !esPunto)
+            if (datos.CuentaBancariaId is not null)
                 _banco.RegistrarCobroCliente(datos, actual, usuarioId);
 
             actual.SaldoBs = CalculoFiscal.Redondear(actual.SaldoBs - datos.MontoBs);
@@ -255,8 +256,8 @@ public sealed partial class CuentasPorCobrarService
                     throw new InvalidOperationException(
                         "El cobro en efectivo pertenece a un turno cerrado. No se puede anular sin reabrir contablemente ese arqueo.");
             }
-            if (TesoreriaService.EsPagoPunto(actual.Metodo) && _tesoreria?.ReciboLiquidado(actual.Id) == true)
-                throw new InvalidOperationException("El recibo pertenece a una liquidación de punto de venta. Revise la liquidación en Banco antes de anularlo.");
+            if (TesoreriaService.EsPagoBancario(actual.Metodo) && _tesoreria?.ReciboLiquidado(actual.Id) == true)
+                throw new InvalidOperationException("El recibo está vinculado a una entrada en Banco. Anule esa entrada antes de anular el cobro.");
             if (actual.CuentaBancariaId is not null)
                 _banco.AnularCobroCliente(actual, motivo.Trim());
 
@@ -425,6 +426,8 @@ public sealed partial class CuentasPorCobrarService
     {
         var caja = _sesion.CajaActual
             ?? throw new InvalidOperationException($"Para cobrar {medio} necesitas una caja asignada.");
+        if (_jornadas?.Impedimento(caja) is { } impedimento)
+            throw new InvalidOperationException(impedimento);
         var turno = _turnos.AbiertoDe(caja.Id)
             ?? throw new InvalidOperationException($"Para cobrar {medio} debes tener un turno abierto.");
         if (turno.UsuarioId != _sesion.UsuarioActual?.Id)

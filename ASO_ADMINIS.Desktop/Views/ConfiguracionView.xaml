@@ -45,7 +45,7 @@
     </Grid.RowDefinitions>
 
     <controls:PageHeader Grid.Row="0" Titulo="Configuración"
-                         Descripcion="Cómo se ve la aplicación, tu cuenta, y cómo se comporta en esta máquina." />
+                         Descripcion="Ajustes de la aplicación y de tu cuenta." />
 
     <!-- Pestanas de verdad, subrayadas. Antes eran tres pastillas azules rellenas con el estilo
          del filtro de rango, asi que una pestana pesaba lo mismo que el boton primario de la

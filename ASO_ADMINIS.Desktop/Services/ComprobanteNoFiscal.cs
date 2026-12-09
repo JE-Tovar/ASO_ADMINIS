@@ -25,6 +25,31 @@ public static class TextosDeVenta
         return filas;
     }
 
+    internal static string OrigenDescuento(Venta venta, MetodoPago? medioPrevisto = null)
+    {
+        if (venta.DescuentoTotalBs <= 0m)
+            return string.Empty;
+
+        if (venta.DescuentoAutomaticoPorcentaje > 0m)
+        {
+            var porcentaje = $"{venta.DescuentoAutomaticoPorcentaje:0.##} %";
+            if (medioPrevisto is { } previsto)
+                return $"Descuento previsto por {Venta.TextoDe(previsto)} · {porcentaje}";
+
+            var medios = venta.Pagos.Where(p => p.MontoBs > 0m).Select(p => p.Metodo).Distinct().Take(2).ToArray();
+            return medios is [var medio] && Enum.IsDefined(medio) && medio != MetodoPago.Cashea
+                ? $"Descuento por {Venta.TextoDe(medio)} · {porcentaje}"
+                : $"Descuento automático · {porcentaje} · Medio de origen no registrado";
+        }
+
+        if (venta.DescuentoGeneralPorcentaje > 0m)
+            return $"Descuento manual general · {venta.DescuentoGeneralPorcentaje:0.##} %";
+
+        return venta.Lineas.Any(l => !l.EsCortesia && l.DescuentoBs > 0m && l.DescuentoPorcentaje > 0m)
+            ? "Descuento manual por artículo"
+            : "Origen y porcentaje del descuento no registrados";
+    }
+
     /// <summary>"Factura N° F00000012 del 03/11/2026" en una nota; vacío en una factura.</summary>
     public static string DocumentoAfectado(Venta v) => string.IsNullOrWhiteSpace(v.DocumentoAfectadoNumero)
         ? string.Empty

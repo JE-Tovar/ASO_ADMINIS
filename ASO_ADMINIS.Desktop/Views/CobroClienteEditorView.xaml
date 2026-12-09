@@ -36,12 +36,11 @@
     </controls:FormField>
     <TextBlock Text="{Binding AvisoIgtf}" TextWrapping="Wrap" Margin="0,0,0,8"
                Foreground="{DynamicResource WarningTextBrush}" />
-    <controls:FormField Etiqueta="Cuenta bancaria de destino" Ayuda="{Binding DestinoTexto}"
-                        Visibility="{Binding RequiereBanco, Converter={StaticResource BoolToVis}}">
-      <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Cuentas}"
-                DisplayMemberPath="NombreConMoneda" SelectedItem="{Binding CuentaSeleccionada}" />
-    </controls:FormField>
-    <controls:FormField Etiqueta="Referencia" Ayuda="Número de operación o autorización. Opcional en efectivo.">
+    <TextBlock Text="{Binding AvisoBanco}" TextWrapping="Wrap" Margin="0,0,0,8"
+               Foreground="{DynamicResource TextSecondaryBrush}"
+               Visibility="{Binding AvisoBanco, Converter={StaticResource TextoAVis}}" />
+    <controls:FormField Etiqueta="Referencia" Ayuda="Número de operación. Opcional en efectivo."
+                        Visibility="{Binding MuestraReferencia, Converter={StaticResource BoolToVis}}">
       <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="60"
                Text="{Binding Referencia, UpdateSourceTrigger=PropertyChanged}" />
     </controls:FormField>

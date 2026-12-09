@@ -15,7 +15,7 @@
     </Grid.RowDefinitions>
 
     <controls:PageHeader Grid.Row="0" Titulo="Administración"
-                         Descripcion="Los usuarios con sus permisos, las cajas de venta, y los datos de la propia organización." />
+                         Descripcion="Usuarios, cajas y ajustes de la organización." />
 
     <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,4,0,0">
       <RadioButton Content="Usuarios" GroupName="AdminAcceso"
@@ -39,9 +39,39 @@
       <RadioButton Content="Organización" GroupName="AdminAcceso"
                    Style="{StaticResource SegmentedTabStyle}"
                    IsChecked="{Binding EsOrganizacion, Mode=TwoWay}" />
+      <RadioButton Content="Ventas" GroupName="AdminAcceso"
+                   Style="{StaticResource SegmentedTabStyle}"
+                   IsChecked="{Binding EsVentas, Mode=TwoWay}"
+                   Visibility="{Binding PuedeConfigurarVentas, Converter={StaticResource BoolToVis}}" />
     </StackPanel>
 
     <Border Grid.Row="1" Style="{StaticResource TabStripStyle}" VerticalAlignment="Bottom" />
+
+    <ScrollViewer Grid.Row="2" Margin="0,24,0,0" VerticalScrollBarVisibility="Auto"
+                  Visibility="{Binding MostrarVentas, Converter={StaticResource BoolToVis}}">
+      <Border MaxWidth="520" HorizontalAlignment="Left" Style="{StaticResource SectionCardStyle}">
+        <StackPanel>
+          <TextBlock Text="Descuentos por medio de pago" Style="{StaticResource CardTitleStyle}" />
+          <TextBlock Text="Se aplican a las ventas de contado pagadas por completo con un solo medio."
+                     FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMutedBrush}"
+                     TextWrapping="Wrap" Margin="0,4,0,14" />
+          <Button Content="Configurar descuentos" Style="{StaticResource PrimaryButtonStyle}"
+                  HorizontalAlignment="Left" Command="{Binding ConfigurarDescuentosCommand}" />
+
+          <DataGrid x:Name="TablaDescuentos" Style="{StaticResource DataGridStyle}" IsReadOnly="True"
+                    Margin="0,16,0,0" ItemsSource="{Binding DescuentosConfigurados}"
+                    Visibility="{Binding HasItems, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolToVis}}">
+            <DataGrid.Columns>
+              <controls:ColumnaTexto Header="Medio de pago" Binding="{Binding MedioDePago}" Width="*" MinWidth="160" />
+              <controls:ColumnaNumero Header="Descuento (%)" Binding="{Binding Porcentaje, StringFormat=0.##}" Width="128" />
+            </DataGrid.Columns>
+          </DataGrid>
+          <TextBlock x:Name="EstadoDescuentos" Text="{Binding EstadoDescuentos}" Margin="0,16,0,0"
+                     Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"
+                     Visibility="{Binding HasItems, ElementName=TablaDescuentos, Converter={StaticResource SinItemsAVis}}" />
+        </StackPanel>
+      </Border>
+    </ScrollViewer>
 
     <!-- Ficha de la organización instalada: no es un padron, es la unica fila -->
     <ScrollViewer Grid.Row="2" Margin="0,24,0,0" VerticalScrollBarVisibility="Auto"
@@ -94,7 +124,7 @@
           <StackPanel Visibility="{Binding PuedeConfigurarClaveVentas, Converter={StaticResource BoolToVis}}">
             <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,20,0,16" />
             <TextBlock Text="Clave maestra de ventas" Style="{StaticResource CardTitleStyle}" />
-            <controls:FormField Etiqueta="Clave nueva">
+            <controls:FormField Etiqueta="Clave nueva" Ayuda="Al menos 4 dígitos del 0 al 9.">
               <PasswordBox x:Name="ClaveVentasNueva" Style="{StaticResource FormPasswordBoxStyle}" />
             </controls:FormField>
             <controls:FormField Etiqueta="Confirmar clave">

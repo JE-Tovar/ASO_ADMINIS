@@ -26,15 +26,14 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     private readonly decimal _tasa;
     private readonly IServicioDialogo _dialogos;
     private string _descuentoGeneral = string.Empty;
+    private OrdenCasheaEditorViewModel? _editorCashea;
+    private Venta? _borradorCashea;
 
     public string DescuentoGeneral
     {
         get => _descuentoGeneral;
         set { if (SetProperty(ref _descuentoGeneral, value)) Recalcular(); }
     }
-
-    public string DescuentoTotalTexto => _calculado.DescuentoTotalBs > 0m
-        ? $"Descuento: Bs. {_calculado.DescuentoTotalBs:N2}" : string.Empty;
 
     internal static decimal LeerDescuento(string texto) =>
         string.IsNullOrWhiteSpace(texto) ? 0m : decimal.TryParse(texto, out var porcentaje) ? porcentaje : -1m;
@@ -75,7 +74,8 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         CreditoYCortesiasCommand = new RelayCommand(() => MostrarAccion(false), () => Lineas.Count > 0);
         AplicarDescuentosCommand = new RelayCommand(() => MostrarAccion(true), () => Lineas.Count > 0 && !EsCortesiaCompleta);
         HabilitarCasheaCommand = new RelayCommand(HabilitarCashea, () =>
-            !EsCredito && !EsCortesiaCompleta && !Pagos.Any(p => p.EsPagoCashea));
+            _servicio.CasheaDisponible && PuedeEditarVenta && EsFactura && !EsCredito &&
+            !EsCortesiaCompleta && Lineas.Any(l => l.ArticuloSeleccionado is not null));
 
         Pagos.Add(NuevoPago());
         Recalcular();
@@ -85,7 +85,11 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     public ICommand AplicarDescuentosCommand { get; }
     public ICommand HabilitarCasheaCommand { get; }
     public bool EsCortesiaCompleta => _calculado.EsCortesiaCompleta;
-    public bool MuestraPagos => !EsCortesiaCompleta;
+    public bool PuedeEditarVenta => _borradorCashea is null;
+    public bool MuestraPagos => !EsCortesiaCompleta && PuedeEditarVenta;
+    public string CasheaConfirmadaTexto => _borradorCashea?.Pagos.FirstOrDefault(p => p.Metodo == MetodoPago.Cashea) is { } pago
+        ? $"Orden {pago.Referencia} · Inicial Bs. {_borradorCashea.Total - pago.MontoBs:N2} · Financiado Bs. {pago.MontoBs:N2}"
+        : string.Empty;
     public string CondicionTexto => EsCortesiaCompleta ? "Cortesía completa" : CondicionSeleccionada.Texto;
 
     private void MostrarAccion(bool descuentos)
@@ -131,9 +135,20 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
 
     private void HabilitarCashea()
     {
-        var pago = NuevoPago();
-        pago.MetodoSeleccionado = PagoVentaEditorViewModel.Metodos.Single(m => m.Valor == MetodoPago.Cashea);
-        Pagos.Add(pago);
+        var factura = Construir();
+        if (_editorCashea is null)
+            _editorCashea = new OrdenCasheaEditorViewModel(factura, _servicio, _dialogos);
+        else
+            _editorCashea.ActualizarFactura(factura);
+
+        if (!_dialogos.MostrarEditor(_editorCashea) || _editorCashea.Confirmada is not { } confirmada)
+            return;
+
+        _borradorCashea = confirmada;
+        _editorCashea = null;
+        OnPropertyChanged(nameof(PuedeEditarVenta));
+        OnPropertyChanged(nameof(CasheaConfirmadaTexto));
+        Recalcular();
     }
 
     public bool EsFactura => !_original.EsOrdenEntrega;
@@ -508,10 +523,17 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     /// <summary>Pone en el último pago (o en uno nuevo) lo que falta por cobrar.</summary>
     private void CobrarResto()
     {
-        if (CalculoFiscal.Pendiente(_calculado) <= 0.005m)
+        var pago = Pagos.LastOrDefault(p => p.MontoValor == 0) ?? Pagos.LastOrDefault() ?? NuevoPago();
+        var falta = CalculoFiscal.Pendiente(_calculado);
+        if (pago.MetodoSeleccionado is { } medio && !_calculado.Pagos.Any(p => p.Metodo == medio.Valor && p.MontoBs > 0m))
+        {
+            var propuesta = Construir();
+            _servicio.Preparar(propuesta, medio.Valor);
+            falta = CalculoFiscal.Pendiente(propuesta);
+        }
+        if (falta <= 0.005m)
             return;
 
-        var pago = Pagos.LastOrDefault(p => p.MontoValor == 0) ?? Pagos.LastOrDefault() ?? NuevoPago();
         if (!Pagos.Contains(pago))
             Pagos.Add(pago);
 
@@ -520,35 +542,49 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
             // En US$ y redondeando hacia arriba al centavo. Con IGTF el total crece al pagar en
             // divisa, así que se repite hasta cuadrar (converge en dos o tres vueltas). Cambiar
             // el monto recalcula solo, por el evento Cambio del pago.
-            for (var vuelta = 0; vuelta < 5 && CalculoFiscal.Pendiente(_calculado) > 0.005m; vuelta++)
+            for (var vuelta = 0; vuelta < 5 && falta > 0.005m; vuelta++)
             {
-                var falta = CalculoFiscal.Pendiente(_calculado);
                 pago.Monto = (pago.MontoValor + Math.Ceiling(falta / _tasa * 100m) / 100m).ToString("0.##");
+                falta = CalculoFiscal.Pendiente(_calculado);
             }
         }
         else
         {
-            pago.Monto = (pago.MontoValor + CalculoFiscal.Pendiente(_calculado)).ToString("0.##");
+            pago.Monto = (pago.MontoValor + falta).ToString("0.##");
         }
     }
 
     // ---------------------------------------------------------------- Desglose en vivo
 
     private Venta _calculado = new();
+    public IReadOnlyList<RenglonDesglose> DesgloseTotal { get; private set; } = [];
+
+    public sealed record RenglonDesglose(string Concepto, decimal Monto, string Detalle = "", bool EsAjuste = false)
+    {
+        public string MontoTexto => $"Bs. {Monto.ToString(EsAjuste ? "+#,##0.00;−#,##0.00;0.00" : "N2")}";
+    }
 
     private void Recalcular()
     {
         _calculado = Construir();
+        var origenDescuento = string.Empty;
         try
         {
-            var medios = Pagos.Where(p => p.MetodoSeleccionado is not null)
-                .Select(p => p.MetodoSeleccionado!.Valor).Distinct().ToArray();
-            _servicio.Preparar(_calculado, medios.Length == 1 ? medios[0] : null, vistaPrevia: true);
+            // Antes del primer pago, la selección permite mostrar el precio con el descuento previsto.
+            MetodoPago[] previstos = _calculado.Pagos.Count == 0
+                ? Pagos.Where(p => p.MetodoSeleccionado is not null)
+                    .Select(p => p.MetodoSeleccionado!.Valor).Distinct().Take(2).ToArray()
+                : [];
+            MetodoPago? medioPrevisto = previstos is [var medio] ? medio : null;
+            _servicio.Preparar(_calculado, medioPrevisto);
+            origenDescuento = TextosDeVenta.OrigenDescuento(_calculado, medioPrevisto);
         }
         catch (InvalidOperationException)
         {
             // Sin organización activa (no debería pasar con sesión iniciada): no hay desglose.
         }
+
+        DesgloseTotal = CrearDesgloseTotal(_calculado, origenDescuento);
 
         foreach (var (vm, linea) in Lineas.Where(l => l.ArticuloSeleccionado is not null)
                      .Zip(_calculado.Lineas))
@@ -556,10 +592,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
 
         foreach (var nombre in new[]
                  {
-                     nameof(ExentoTexto), nameof(BaseGeneralTexto), nameof(IvaGeneralTexto), nameof(BaseReducidaTexto),
-                     nameof(IvaReducidaTexto), nameof(BaseAdicionalTexto), nameof(IvaAdicionalTexto), nameof(IgtfTexto),
-                     nameof(TotalTexto), nameof(TotalUsdTexto), nameof(PagadoTexto), nameof(PendienteTexto),
-                     nameof(HayReducida), nameof(HayAdicional), nameof(HayIgtf), nameof(HayExento), nameof(DescuentoTotalTexto),
+                     nameof(DesgloseTotal), nameof(TotalTexto), nameof(TotalUsdTexto), nameof(PagadoTexto), nameof(PendienteTexto),
                      nameof(PlanCuotasTexto), nameof(ExposicionCreditoTexto),
                      nameof(FaltaCobrar), nameof(HayVuelto), nameof(CobroCompleto), nameof(SinLineas),
                      nameof(EsCortesiaCompleta), nameof(CondicionTexto), nameof(MuestraPagos)
@@ -568,19 +601,41 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         CommandManager.InvalidateRequerySuggested();
     }
 
-    public bool HayExento => _calculado.MontoExento != 0;
-    public bool HayReducida => _calculado.BaseReducida != 0;
-    public bool HayAdicional => _calculado.BaseAdicional != 0;
-    public bool HayIgtf => _calculado.Igtf != 0;
+    private static IReadOnlyList<RenglonDesglose> CrearDesgloseTotal(Venta venta, string origenDescuento)
+    {
+        var descuento = venta.DescuentoTotalBs;
+        var netoSinIva = venta.TotalConIva - venta.TotalIva;
+        var exento = venta.MontoExento != 0m ? $"Incluye Bs. {venta.MontoExento:N2} exentos de IVA" : string.Empty;
+        var filas = new List<RenglonDesglose>
+        {
+            new("Subtotal antes de descuentos e impuestos", netoSinIva + descuento, descuento == 0m ? exento : string.Empty)
+        };
 
-    public string ExentoTexto => _calculado.MontoExento.ToString("N2");
-    public string BaseGeneralTexto => $"{_calculado.BaseGeneral:N2}";
-    public string IvaGeneralTexto => $"IVA {_calculado.PorcentajeGeneral:0.##} %: {_calculado.IvaGeneral:N2}";
-    public string BaseReducidaTexto => $"{_calculado.BaseReducida:N2}";
-    public string IvaReducidaTexto => $"IVA {_calculado.PorcentajeReducida:0.##} %: {_calculado.IvaReducida:N2}";
-    public string BaseAdicionalTexto => $"{_calculado.BaseAdicional:N2}";
-    public string IvaAdicionalTexto => $"IVA {_calculado.PorcentajeAdicional:0.##} %: {_calculado.IvaAdicional:N2}";
-    public string IgtfTexto => $"IGTF {_calculado.PorcentajeIgtf:0.##} % s/ {_calculado.BaseIgtf:N2}: {_calculado.Igtf:N2}";
+        if (descuento > 0m)
+        {
+            filas.Add(new(string.IsNullOrEmpty(origenDescuento) ? "Descuento" : origenDescuento, -descuento, EsAjuste: true));
+            filas.Add(new("Subtotal después del descuento", netoSinIva, exento));
+        }
+
+        AgregarImpuesto("IVA", venta.PorcentajeGeneral, venta.BaseGeneral, venta.IvaGeneral);
+        AgregarImpuesto("IVA", venta.PorcentajeReducida, venta.BaseReducida, venta.IvaReducida);
+        AgregarImpuesto("IVA", venta.PorcentajeAdicional, venta.BaseAdicional, venta.IvaAdicional);
+        if (venta.Igtf != 0m)
+        {
+            if (venta.TotalIva != 0m)
+                filas.Add(new("Subtotal con IVA", venta.TotalConIva));
+            AgregarImpuesto("IGTF", venta.PorcentajeIgtf, venta.BaseIgtf, venta.Igtf);
+        }
+
+        return filas;
+
+        void AgregarImpuesto(string nombre, decimal porcentaje, decimal baseImponible, decimal monto)
+        {
+            if (baseImponible != 0m)
+                filas.Add(new($"{nombre} {porcentaje:0.##} %", monto, $"Sobre Bs. {baseImponible:N2}", EsAjuste: true));
+        }
+    }
+
     public string TotalTexto => $"Bs. {_calculado.Total:N2}";
     public string TotalUsdTexto => _tasa > 0 ? $"≈ US$ {_calculado.Total / _tasa:N2}" : string.Empty;
     public string PagadoTexto => $"Bs. {_calculado.Pagos.Sum(p => p.MontoBs):N2}";
@@ -615,6 +670,9 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
 
     private Venta Construir()
     {
+        if (_borradorCashea is { } confirmada)
+            return confirmada.Clonar();
+
         var venta = _original.Clonar();
         venta.CondicionPago = CondicionSeleccionada.Valor;
         venta.FechaVencimientoCredito = EsCredito ? FechaVencimiento.Date : null;
@@ -638,29 +696,29 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
 
     protected override bool Validar(out string? error)
     {
+        if (_borradorCashea is not null)
+            return _servicio.Validar(_borradorCashea, out error);
+
         if (Lineas.Any(l => l.ArticuloSeleccionado is not null && !l.CantidadEsValida))
         {
             error = "Hay una cantidad que no es un número válido.";
             return false;
         }
 
-        if (Pagos.Any(p => !string.IsNullOrWhiteSpace(p.Monto) && (p.MetodoSeleccionado is null || p.MontoValor <= 0)))
+        if (Pagos.Any(p => p.TieneMontoIngresado && (p.MetodoSeleccionado is null || p.MontoValor <= 0)))
         {
             error = "Cada pago necesita su método y un monto mayor que cero.";
             return false;
         }
-        if (Pagos.Any(p => p.EsPagoCashea && p.MontoValor <= 0m))
-        {
-            error = "Indique el importe financiado por Cashea o quite ese pago.";
-            return false;
-        }
-
         var factura = ObtenerResultado();
         return _servicio.Validar(factura, out error);
     }
 
     public override Venta ObtenerResultado()
     {
+        if (_borradorCashea is not null)
+            return _borradorCashea;
+
         var venta = Construir();
         _servicio.Preparar(venta);
         return venta;
@@ -710,28 +768,20 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
     public bool EsCortesia
     {
         get => _esCortesia;
-        set
-        {
-            if (SetProperty(ref _esCortesia, value))
-            {
-                OnPropertyChanged(nameof(AjusteTexto));
-                Avisar();
-            }
-        }
+        set { if (SetProperty(ref _esCortesia, value)) Avisar(); }
     }
-    public string AjusteTexto => EsCortesia ? "Cortesía"
-        : VentaEditorViewModel.LeerDescuento(Descuento) is var porcentaje && porcentaje > 0m ? $"{porcentaje:0.##} %" : "";
+
+    private string _ajusteTexto = string.Empty;
+    public string AjusteTexto
+    {
+        get => _ajusteTexto;
+        private set => SetProperty(ref _ajusteTexto, value);
+    }
+
     public string Descuento
     {
         get => _descuento;
-        set
-        {
-            if (SetProperty(ref _descuento, value))
-            {
-                OnPropertyChanged(nameof(AjusteTexto));
-                Avisar();
-            }
-        }
+        set { if (SetProperty(ref _descuento, value)) Avisar(); }
     }
     public string Cantidad
     {
@@ -779,7 +829,11 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
     }
 
     /// <summary>El editor le pasa el renglón ya calculado por el servicio.</summary>
-    public void MostrarCalculo(VentaLinea calculada) => MontoTexto = calculada.Monto.ToString("N2");
+    public void MostrarCalculo(VentaLinea calculada)
+    {
+        MontoTexto = calculada.Monto.ToString("N2");
+        AjusteTexto = calculada.AjusteManualTexto;
+    }
 
     public VentaLinea Construir() => new()
     {
@@ -801,7 +855,10 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
         OnPropertyChanged(nameof(ExistenciaTexto));
         OnPropertyChanged(nameof(SePasa));
         if (ArticuloSeleccionado is null)
+        {
             MontoTexto = string.Empty;
+            AjusteTexto = string.Empty;
+        }
         Cambio?.Invoke(this, EventArgs.Empty);
     }
 }
@@ -837,9 +894,12 @@ public sealed class PagoVentaEditorViewModel : ViewModelBase
         get => _metodoSeleccionado;
         set
         {
+            var anterior = _metodoSeleccionado?.Valor;
             var eraCashea = EsPagoCashea;
             if (!SetProperty(ref _metodoSeleccionado, value))
                 return;
+            if (anterior.HasValue && anterior != value?.Valor && !string.IsNullOrWhiteSpace(_monto))
+                SetProperty(ref _monto, "0", nameof(Monto));
             OnPropertyChanged(nameof(EsDivisa));
             OnPropertyChanged(nameof(MonedaTexto));
             SetProperty(ref _referencia, string.Empty, nameof(Referencia));
@@ -873,6 +933,9 @@ public sealed class PagoVentaEditorViewModel : ViewModelBase
     }
 
     public decimal MontoValor => decimal.TryParse(Monto, out var v) ? v : 0m;
+
+    internal bool TieneMontoIngresado => !string.IsNullOrWhiteSpace(Monto) &&
+        (!decimal.TryParse(Monto, out var monto) || monto != 0m);
 
     /// <summary>"US$ 40,93 = Bs. 1.637,20" en divisa; "Bs." en bolívares, para que se sepa en qué se escribe.</summary>
     public string EquivalenteTexto => MetodoSeleccionado is null

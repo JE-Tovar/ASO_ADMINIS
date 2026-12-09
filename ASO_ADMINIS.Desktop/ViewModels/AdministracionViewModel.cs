@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Windows.Input;
 using ASO_ADMINIS.Desktop.Configuration;
+using ASO_ADMINIS.Desktop.Models;
 using ASO_ADMINIS.Desktop.Navigation;
 using ASO_ADMINIS.Desktop.Services;
 
@@ -24,14 +25,16 @@ public sealed class AdministracionViewModel : PantallaViewModelBase
     public const string VistaBitacora = "Bitacora";
     public const string VistaRespaldos = "Respaldos";
     public const string VistaContingencia = "Contingencia";
+    public const string VistaVentas = "Ventas";
 
     private readonly IServicioDialogo _dialogos;
+    private readonly DescuentosPorPagoService _descuentos;
 
     /// <summary>
     /// Para poder deshacer un cambio de selección: si el usuario declina descartar sus cambios,
     /// hay que devolver la grilla a donde estaba, y para entonces ya se movió.
     /// </summary>
-    private Models.Usuario? _usuarioMostrado;
+    private Usuario? _usuarioMostrado;
     private bool _restaurandoSeleccion;
 
     public AdministracionViewModel(Modulo modulo)
@@ -39,10 +42,12 @@ public sealed class AdministracionViewModel : PantallaViewModelBase
     {
     }
 
-    private AdministracionViewModel(Modulo modulo, IServicioDialogo dialogos, ISesionActual sesion)
+    internal AdministracionViewModel(Modulo modulo, IServicioDialogo dialogos, ISesionActual sesion,
+        DescuentosPorPagoService? descuentos = null)
         : base(modulo)
     {
         _dialogos = dialogos;
+        _descuentos = descuentos ?? new DescuentosPorPagoService(DataSourceFactory.CrearReglasDescuentoPago(), sesion);
 
         var tasaCambio = new TasaCambioService(
             DataSourceFactory.CrearTasasCambio(), DataSourceFactory.CrearProveedorTasaCambio());
@@ -61,6 +66,7 @@ public sealed class AdministracionViewModel : PantallaViewModelBase
         Usuarios.PropertyChanged += OnUsuarioSeleccionado;
 
         CambiarVistaCommand = new RelayCommand<string>(vista => VistaActual = vista);
+        ConfigurarDescuentosCommand = new RelayCommand(ConfigurarDescuentos, () => PuedeConfigurarVentas);
     }
 
     public DatosOrganizacionViewModel Organizacion { get; }
@@ -70,6 +76,58 @@ public sealed class AdministracionViewModel : PantallaViewModelBase
     public RespaldosViewModel Respaldos { get; }
     public RangosContingenciaCrudViewModel Contingencia { get; }
     public PermisosDeUsuarioViewModel PermisosDeUsuario { get; }
+    public ICommand ConfigurarDescuentosCommand { get; }
+    public bool PuedeConfigurarVentas => _descuentos.PuedeConfigurar;
+
+    public sealed record FilaDescuentoPago(string MedioDePago, decimal Porcentaje);
+
+    private IReadOnlyList<FilaDescuentoPago>? _descuentosConfigurados;
+    public IReadOnlyList<FilaDescuentoPago>? DescuentosConfigurados
+    {
+        get => _descuentosConfigurados;
+        private set
+        {
+            if (SetProperty(ref _descuentosConfigurados, value))
+                OnPropertyChanged(nameof(EstadoDescuentos));
+        }
+    }
+
+    public string EstadoDescuentos => DescuentosConfigurados is null
+        ? "No se pudieron cargar los descuentos."
+        : "No hay descuentos configurados.";
+
+    private void RecargarDescuentos()
+    {
+        try
+        {
+            DescuentosConfigurados = _descuentos.Listar()
+                .OrderBy(regla => regla.Metodo)
+                .Select(regla => new FilaDescuentoPago(Venta.TextoDe(regla.Metodo), regla.Porcentaje))
+                .ToArray();
+        }
+        catch (Exception ex)
+        {
+            Registro.Error(ex, "No se pudieron cargar los descuentos por medio de pago");
+            DescuentosConfigurados = null;
+        }
+    }
+
+    private void ConfigurarDescuentos()
+    {
+        try
+        {
+            var editor = new ReglaDescuentoEditorViewModel(_descuentos.Listar());
+            if (_dialogos.MostrarEditor(editor))
+            {
+                _descuentos.Guardar(editor.Metodo.Valor, editor.PorcentajeValor);
+                RecargarDescuentos();
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            _dialogos.Informar("No se pudo configurar el descuento", ex.Message);
+        }
+    }
 
     /// <summary>
     /// El panel de permisos sigue a la selección del padrón. Si hay cambios sin guardar se
@@ -125,6 +183,9 @@ public sealed class AdministracionViewModel : PantallaViewModelBase
         // Un panel con cambios a medio hacer no se pisa; se recarga cuando ya se guardaron.
         if (!PermisosDeUsuario.HayCambios)
             PermisosDeUsuario.Cargar(_usuarioMostrado);
+
+        if (MostrarVentas)
+            RecargarDescuentos();
     }
 
     private string _vistaActual = VistaUsuarios;
@@ -136,7 +197,11 @@ public sealed class AdministracionViewModel : PantallaViewModelBase
             // Notifica todas: enumerar aqui un OnPropertyChanged por cada Mostrar… es
             // la lista que se queda corta el dia que se agrega un padron mas.
             if (SetProperty(ref _vistaActual, value))
+            {
+                if (MostrarVentas)
+                    RecargarDescuentos();
                 OnTodasLasPropiedadesCambiaron();
+            }
         }
     }
 
@@ -146,6 +211,7 @@ public sealed class AdministracionViewModel : PantallaViewModelBase
     public bool MostrarBitacora => VistaActual == VistaBitacora;
     public bool MostrarRespaldos => VistaActual == VistaRespaldos;
     public bool MostrarContingencia => VistaActual == VistaContingencia;
+    public bool MostrarVentas => VistaActual == VistaVentas && PuedeConfigurarVentas;
 
     /// <summary>
     /// Las dos pestanas, enlazadas en DOS VIAS al IsChecked de su boton. Antes la seleccion
@@ -200,6 +266,12 @@ public sealed class AdministracionViewModel : PantallaViewModelBase
     {
         get => MostrarOrganizacion;
         set { if (value) VistaActual = VistaOrganizacion; }
+    }
+
+    public bool EsVentas
+    {
+        get => MostrarVentas;
+        set { if (value && PuedeConfigurarVentas) VistaActual = VistaVentas; }
     }
 
     public ICommand CambiarVistaCommand { get; }

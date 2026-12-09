@@ -32,15 +32,22 @@
                      Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4,0,0" />
           <TextBlock Text="{Binding TurnoDetalle}" FontSize="{StaticResource FsCaption}" TextWrapping="Wrap"
                      Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+          <TextBlock Text="{Binding JornadaTexto}" FontWeight="{StaticResource FwBold}" Margin="0,6,0,0" />
         </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button Content="Abrir turno" Style="{StaticResource PrimaryButtonStyle}"
+        <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+          <Button Content="Abrir turno" Style="{StaticResource SecondaryButtonStyle}"
                   ToolTip="Abre tu turno en tu caja, con el fondo de la gaveta"
                   Command="{Binding AbrirTurnoCommand}" />
           <Button Content="Cerrar turno" Style="{StaticResource SecondaryButtonStyle}"
-                  ToolTip="Arqueo: cuenta el efectivo y lo compara con lo esperado"
+                  ToolTip="Registra el arqueo para un cambio de cajero. La jornada sigue abierta."
                   Command="{Binding CerrarTurnoCommand}" />
-        </StackPanel>
+          <Button Content="{Binding AccionJornada}" Style="{StaticResource PrimaryButtonStyle}"
+                  Command="{Binding CerrarJornadaCommand}" />
+          <Button Content="Revisar Z" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding RevisarZCommand}"
+                  Visibility="{Binding PuedeRevisarZ, Converter={StaticResource BoolToVis}}" />
+          <Button Content="Cerrar sin arqueo" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding CerrarSinArqueoCommand}"
+                  Visibility="{Binding PuedeCerrarSinArqueo, Converter={StaticResource BoolToVis}}" />
+        </WrapPanel>
       </Grid>
     </Border>
 
@@ -58,9 +65,6 @@
           <Button Content="Reporte X" Style="{StaticResource SecondaryButtonStyle}" Margin="0"
                   ToolTip="Lectura de la máquina fiscal sin cerrar el día"
                   Command="{Binding ReporteXCommand}" />
-          <Button Content="Cierre Z" Style="{StaticResource PrimaryButtonStyle}"
-                  ToolTip="Cierra el día en la máquina fiscal"
-                  Command="{Binding CierreZCommand}" />
           <Button Content="Probar emisor" Style="{StaticResource SecondaryButtonStyle}"
                   ToolTip="Comprueba que el emisor fiscal de esta PC responde, sin emitir nada"
                   Command="{Binding ProbarEmisorCommand}" />

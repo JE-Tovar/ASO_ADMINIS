@@ -74,8 +74,9 @@ public sealed partial class PantallasPasoCincoTests
         var ventasModulo = ModuloCatalogo.Modulos.Single(m => m.Clave == "Ventas");
         var finanzas = ModuloCatalogo.Modulos.Single(m => m.Clave == "Finanzas");
         Submodulo Sub(Modulo modulo, string clave) => modulo.Submodulos.Single(s => s.Clave == clave);
-        var emisor = new EmisorFiscalSimulado(false, false, DiarioFiscal.Carpeta);
-        var cierre = new CierreViewModel(ventasModulo, Sub(ventasModulo, "Ventas.Cierre"), dialogo, sesion);
+        var emisor = new EmisorFiscalSimulado(true, false,
+            System.IO.Path.Combine(DiarioFiscal.Carpeta, $"piloto-{Guid.NewGuid():N}"));
+        var cierre = new CierreViewModel(ventasModulo, Sub(ventasModulo, "Ventas.Cierre"), dialogo, sesion, emisor);
         var ventas = new VentasViewModel(ventasModulo, Sub(ventasModulo, "Ventas.Registro"), fuentesVentas, dialogo, sesion, emisor);
         var servicioCobrar = DataSourceFactory.CrearServicioCuentasPorCobrar(sesion);
         var cobrar = new CuentasPorCobrarViewModel(finanzas, Sub(finanzas, "Finanzas.CuentasPorCobrar"),
@@ -130,16 +131,16 @@ public sealed partial class PantallasPasoCincoTests
         SeleccionarFila(tablaCobros, Assert.Single(cobrar.Items));
         dialogo.Preparar<CobroClienteEditorViewModel>(e =>
         {
-            e.MetodoSeleccionado = e.Metodos.Single(m => m.Valor == MetodoPago.Credito);
-            e.CuentaSeleccionada = e.Cuentas.Single(c => c.Id == cuenta.Id);
+            e.MetodoSeleccionado = e.Metodos.Single(m => m.Valor == MetodoPago.Debito);
             e.Monto = "50";
-            e.Referencia = "POS-PILOTO-2";
         });
         Pulsar(vistaCobrar, "Registrar cobro");
         var cxc = servicioCobrar.DeLaFactura(factura.Id)!;
         Assert.Equal(EstadoCuentaPorCobrar.Cobrada, cxc.Estado);
         var recibo = Assert.Single(servicioCobrar.Cobros(cxc.Id));
         Assert.Equal(factura.TurnoId, recibo.TurnoId);
+        Assert.Null(recibo.CuentaBancariaId);
+        Assert.Empty(recibo.Referencia);
         Assert.Empty(movimientos.GetByCuenta(cuenta.Id));
 
         cierre.Recargar();
@@ -181,7 +182,7 @@ public sealed partial class PantallasPasoCincoTests
         Registrar(ObtenerFondo(f => f.Tipo == TipoIngresoTesoreria.AbonoDirecto), _ => { });
         var pagoPunto = ObtenerFondo(f => f.Origen == OrigenFondos.PagoFactura && f.Tipo == TipoIngresoTesoreria.LiquidacionPunto);
         var filaPunto = Assert.Single(banco.Tesoreria.FilasFondos, f => f.Pagos.Contains(pagoPunto));
-        Assert.Equal(200m, filaPunto.Monto);
+        Assert.Equal(250m, filaPunto.Monto);
         Assert.Empty(pagoPunto.Referencia);
         Assert.Null(pagoPunto.CuentaId);
         Assert.Contains($"Turno Nº {factura.TurnoId}", filaPunto.Documento);
@@ -288,6 +289,22 @@ public sealed partial class PantallasPasoCincoTests
         Assert.DoesNotContain(banco.Tesoreria.FilasFondos, f => f.FaltaTurno);
         Assert.Equal(factura.TurnoId, ObtenerFondo(f => f.Origen == OrigenFondos.ReciboCliente && f.OrigenId == historico.Id).TurnoId);
         Assert.Equal(factura.TurnoId, Assert.Single(new SqlAsignacionTurnoPuntoDataSource().GetAll()).TurnoId);
+
+        var ultimoTurno = cierre.TurnoAbierto!;
+        dialogo.Preparar<CerrarTurnoEditorViewModel>(e =>
+        {
+            Assert.Equal("Cerrar jornada", e.TextoAccion);
+            e.ContadoBs = "0";
+        });
+        Pulsar(vistaCierre, "Cerrar jornada");
+        Assert.Contains("Reporte Z N°", dialogo.UltimoAviso);
+        Assert.Null(cierre.TurnoAbierto);
+        Assert.True(new SqlTurnoDataSource().GetById(ultimoTurno.Id)!.Cuadra);
+        Assert.Contains("Jornada cerrada", cierre.JornadaTexto);
+        var reporteZ = Assert.Single(cierre.Historial);
+        Assert.True(reporteZ.Cuadra);
+        Assert.Equal(reporteZ.NumeroZ, fuentesVentas.GetById(factura.Id)!.NumeroZ);
+        Assert.Null(fuentesVentas.GetById(orden.Id)!.NumeroZ);
 
         void PrepararVenta(VentaEditorViewModel editor)
         {

@@ -26,7 +26,8 @@ public sealed class TesoreriaService(
     IMovimientoBancoDataSource movimientos,
     BancoService banco,
     ISesionActual sesion,
-    ICrudDataSource<AsignacionTurnoPunto, int>? asignaciones = null)
+    ICrudDataSource<AsignacionTurnoPunto, int>? asignaciones = null,
+    ICrudDataSource<OrdenCashea, int>? ordenesCashea = null)
 {
     public static bool EsPagoPunto(MetodoPago metodo) => metodo is MetodoPago.Debito or MetodoPago.Credito;
     public static bool EsPagoDirecto(MetodoPago metodo) =>
@@ -78,7 +79,7 @@ public sealed class TesoreriaService(
     public IReadOnlyList<EntregaPendiente> Entregas(bool incluirRegistradas = false)
     {
         var registradas = entregas.GetAll().ToDictionary(e => (e.TurnoId, e.Moneda));
-        return [.. turnos.GetAll().Where(t => t.Cierre.HasValue && !t.EstaAbierto)
+        return [.. turnos.GetAll().Where(t => t.Cierre.HasValue && !t.EstaAbierto && !t.SinArqueo)
             .SelectMany(t => new[]
             {
                 new EntregaPendiente(t.Id, t.Cierre!.Value, t.CajaCodigo, t.UsuarioNombre,
@@ -100,6 +101,8 @@ public sealed class TesoreriaService(
             var turno = turnos.GetById(turnoId);
             if (turno is null || turno.EstaAbierto || turno.Cierre is null)
                 throw new InvalidOperationException("Seleccione un turno cerrado.");
+            if (turno.SinArqueo)
+                throw new InvalidOperationException("El turno se cerró sin arqueo. No hay efectivo contado para entregar.");
             if (!Enum.IsDefined(moneda))
                 throw new InvalidOperationException("Seleccione una moneda válida.");
             var contado = moneda == MonedaGasto.Bs ? turno.ContadoBs : turno.ContadoDivisa;
@@ -151,6 +154,8 @@ public sealed class TesoreriaService(
 
         var ventasComerciales = ventas.GetAll().Where(v => v.Vigente && !v.EsHistorico && v.EsVentaComercial)
             .ToDictionary(v => v.Id);
+        var fechasInicialCashea = ordenesCashea?.GetAll().Where(o => o.FacturaId.HasValue)
+            .ToDictionary(o => o.FacturaId!.Value, o => o.ConfirmadaEl);
         foreach (var factura in ventasComerciales.Values)
         {
             foreach (var pago in factura.Pagos.Where(p => p.Id > 0 && EsPagoBancario(p.Metodo)))
@@ -158,7 +163,8 @@ public sealed class TesoreriaService(
                 var turno = TurnoDe(OrigenFondos.PagoFactura, pago.Id, factura.TurnoId);
                 yield return new FondoPendiente(OrigenFondos.PagoFactura, pago.Id,
                     EsPagoPunto(pago.Metodo) ? TipoIngresoTesoreria.LiquidacionPunto : TipoIngresoTesoreria.AbonoDirecto,
-                    factura.Fecha, $"{factura.TipoTexto} {factura.NumeroComercial}", pago.MetodoTexto,
+                    fechasInicialCashea?.GetValueOrDefault(factura.Id, factura.Fecha) ?? factura.Fecha,
+                    $"{factura.TipoTexto} {factura.NumeroComercial}", pago.MetodoTexto,
                     MonedaDe(pago.Metodo), pago.CuentaBancariaId, pago.Referencia,
                     pago.EsDivisa ? pago.MontoDivisa : pago.MontoBs, turno?.Id, turno?.CajaCodigo ?? factura.CajaCodigo,
                     factura.CajaId);
@@ -166,13 +172,15 @@ public sealed class TesoreriaService(
         }
 
         foreach (var recibo in cobros.GetAll().Where(c => (c.Vigente || incluirRecibosAnulados) &&
-            EsPagoPunto(c.Metodo) && !enBanco.Contains(c.Id)))
+            EsPagoBancario(c.Metodo) && !enBanco.Contains(c.Id)))
         {
             var turno = TurnoDe(OrigenFondos.ReciboCliente, recibo.Id, recibo.TurnoId);
-            yield return new FondoPendiente(OrigenFondos.ReciboCliente, recibo.Id, TipoIngresoTesoreria.LiquidacionPunto,
+            yield return new FondoPendiente(OrigenFondos.ReciboCliente, recibo.Id,
+                EsPagoPunto(recibo.Metodo) ? TipoIngresoTesoreria.LiquidacionPunto : TipoIngresoTesoreria.AbonoDirecto,
                 recibo.Fecha, $"Recibo {recibo.Numero}",
-                $"{recibo.MetodoTexto} · {DocumentoDelCobro(recibo.VentaId)}", MonedaGasto.Bs,
-                recibo.CuentaBancariaId, recibo.Referencia, recibo.MontoBs, turno?.Id, turno?.CajaCodigo ?? string.Empty,
+                $"{recibo.MetodoTexto} · {DocumentoDelCobro(recibo.VentaId)}", MonedaDe(recibo.Metodo),
+                recibo.CuentaBancariaId, recibo.Referencia, recibo.EsDivisa ? recibo.MontoDivisa : recibo.MontoBs,
+                turno?.Id, turno?.CajaCodigo ?? string.Empty,
                 recibo.CajaId);
         }
 

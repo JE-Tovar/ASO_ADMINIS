@@ -5,15 +5,7 @@ using ASO_ADMINIS.Desktop.Services;
 namespace ASO_ADMINIS.Desktop.ViewModels;
 
 /// <summary>
-/// Configuración: lo que se ajusta desde dentro de la aplicación y no es dato del negocio.
-///
-/// Tres pestañas con tres alcances distintos, y esa es la razón de que estén separadas:
-/// <b>Apariencia</b> es de esta máquina, <b>Mi cuenta</b> es de quien está dentro, y
-/// <b>Aplicación</b> cambia cómo se comporta el sistema para todos los que lo usen aquí — por
-/// eso es la única con permiso propio.
-///
-/// No se metió en Administración a propósito: allí se administra a los demás, aquí cada quien
-/// ajusta lo suyo, y el remesero entra en la segunda pero no en la primera.
+/// Preferencias de la máquina y de la cuenta.
 /// </summary>
 public sealed class ConfiguracionViewModel : PantallaViewModelBase
 {
@@ -22,17 +14,11 @@ public sealed class ConfiguracionViewModel : PantallaViewModelBase
     public const string VistaAplicacion = "Aplicacion";
 
     public ConfiguracionViewModel(Modulo modulo)
-        : this(modulo, new ServicioDialogo(), SesionActual.Instancia)
-    {
-    }
-
-    private ConfiguracionViewModel(Modulo modulo, IServicioDialogo dialogos, ISesionActual sesion)
         : base(modulo)
     {
         Apariencia = new AparienciaViewModel();
-        Cuenta = new CuentaViewModel(DataSourceFactory.CrearUsuarios(), sesion);
+        Cuenta = new CuentaViewModel(DataSourceFactory.CrearUsuarios(), SesionActual.Instancia);
         Aplicacion = new PreferenciasAppViewModel();
-
     }
 
     public AparienciaViewModel Apariencia { get; }
@@ -57,7 +43,7 @@ public sealed class ConfiguracionViewModel : PantallaViewModelBase
     public bool MostrarAplicacion => VistaActual == VistaAplicacion;
 
     /// <summary>
-    /// Las tres pestanas, enlazadas en DOS VIAS al IsChecked de su boton.
+    /// Las pestañas se enlazan en dos vías a IsChecked.
     ///
     /// Antes iban de una sola: la seleccion viajaba de la vista al ViewModel por Command, y el
     /// primer boton llevaba IsChecked="True" escrito a fuego. Si algo cambiaba VistaActual desde

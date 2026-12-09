@@ -54,20 +54,30 @@ public class VentasServiceTests
     }
 
     [Fact]
-    public void Cambiar_el_medio_de_pago_limpia_la_referencia_del_medio_anterior()
+    public void Cambiar_el_medio_de_pago_reinicia_el_monto_y_limpia_la_referencia()
     {
         var pago = new PagoVentaEditorViewModel(40m);
         void Elegir(MetodoPago medio) => pago.MetodoSeleccionado = pago.MetodosPago.Single(m => m.Valor == medio);
+        pago.Monto = "100";
         Elegir(MetodoPago.Transferencia);
         Assert.True(pago.RequiereReferencia);
+        Assert.Equal(100m, pago.MontoValor);
         pago.Referencia = "TR-01";
+        Elegir(MetodoPago.Transferencia);
+        Assert.Equal(100m, pago.MontoValor);
+        Assert.Equal("TR-01", pago.Referencia);
         Elegir(MetodoPago.PagoMovil);
+        Assert.Equal("0", pago.Monto);
         Assert.Empty(pago.Referencia);
         pago.Referencia = "PM-01";
         Elegir(MetodoPago.Debito);
         Assert.False(pago.RequiereReferencia);
         Assert.Empty(pago.Referencia);
         Assert.Empty(pago.Construir().Referencia);
+        pago.Monto = "400";
+        Elegir(MetodoPago.Zelle);
+        Assert.Equal("0", pago.Monto);
+        Assert.Equal(0m, pago.Construir().MontoBs);
     }
 
     [Fact]

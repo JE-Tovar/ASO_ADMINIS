@@ -31,8 +31,7 @@
     <Style x:Key="DesgloseNota" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
       <Setter Property="FontSize" Value="{StaticResource FsCaption}" />
-      <Setter Property="HorizontalAlignment" Value="Right" />
-      <Setter Property="Margin" Value="0,0,0,4" />
+      <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style x:Key="EncabezadoTarjeta" TargetType="TextBlock" BasedOn="{StaticResource CardTitleStyle}">
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -65,7 +64,8 @@
 
       <!-- Cliente: la factura pide todos sus datos y, al emitir, lo da de alta o pone al día su
            ficha. El campo RIF/C.I. sugiere de la lista y autocompleta con la identificación exacta. -->
-      <Border Grid.Row="1" Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
+      <Border Grid.Row="1" Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16"
+              IsEnabled="{Binding PuedeEditarVenta}">
         <StackPanel>
           <DockPanel Margin="0,0,0,4" LastChildFill="False">
             <TextBlock DockPanel.Dock="Left" Text="Cliente" Style="{StaticResource EncabezadoTarjeta}" />
@@ -170,7 +170,8 @@
       </Border>
 
       <!-- Renglones: se estiran hasta abajo, con su propio scroll. -->
-      <Border Grid.Row="2" Style="{StaticResource SectionCardStyle}" Padding="0">
+      <Border Grid.Row="2" Style="{StaticResource SectionCardStyle}" Padding="0"
+              IsEnabled="{Binding PuedeEditarVenta}">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -234,7 +235,7 @@
 
               <controls:ColumnaTexto x:Name="ColumnaIva" Header="IVA" Binding="{Binding AlicuotaTexto}" Width="6*" MinWidth="48" />
 
-              <controls:ColumnaTexto Header="Ajuste" Binding="{Binding AjusteTexto}" Width="76" />
+              <controls:ColumnaTexto Header="Ajuste" Binding="{Binding AjusteTexto}" Width="112" />
 
               <controls:ColumnaNumero Header="Monto Bs" Binding="{Binding MontoTexto}" Width="12*" MinWidth="100">
                 <controls:ColumnaNumero.ElementStyle>
@@ -261,7 +262,8 @@
           <WrapPanel Grid.Row="3" Margin="12,8">
             <Button Content="Crédito y cortesías" Style="{StaticResource SecondaryButtonStyle}"
                     Command="{Binding CreditoYCortesiasCommand}" />
-            <Button Style="{StaticResource SecondaryButtonStyle}" Command="{Binding HabilitarCasheaCommand}">
+            <Button Style="{StaticResource SecondaryButtonStyle}" Command="{Binding HabilitarCasheaCommand}"
+                    Visibility="{Binding EsFactura, Converter={StaticResource BoolToVis}}">
               <StackPanel Orientation="Horizontal">
                 <Image Source="/Assets/Logo/cashea.jpg" Width="20" Height="20" Margin="0,0,6,0" />
                 <TextBlock Text="Cashea" VerticalAlignment="Center" />
@@ -294,65 +296,51 @@
         <!-- Total y estado del cobro -->
         <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
           <StackPanel>
-            <TextBlock Text="Total a pagar" FontSize="{StaticResource FsCaption}"
-                       FontWeight="{StaticResource FwMedium}" Foreground="{DynamicResource TextSecondaryBrush}" />
-            <TextBlock Text="{Binding TotalTexto}" FontSize="{StaticResource FsMetric}"
-                       FontWeight="{StaticResource FwBold}" Foreground="{DynamicResource TextPrimaryBrush}"
-                       Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
-            <TextBlock Text="{Binding TotalUsdTexto}" FontSize="{StaticResource FsBody}"
+            <ItemsControl ItemsSource="{Binding DesgloseTotal}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <DockPanel Margin="0,2,0,4">
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding MontoTexto}"
+                               Style="{StaticResource DesgloseMonto}" Margin="12,0,0,0" />
+                    <StackPanel>
+                      <TextBlock Text="{Binding Concepto}" Style="{StaticResource DesgloseEtiqueta}" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Detalle}" Style="{StaticResource DesgloseNota}"
+                                 Visibility="{Binding Detalle, Converter={StaticResource TextoAVis}}" />
+                    </StackPanel>
+                  </DockPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,8" />
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" Text="{Binding TotalTexto}" FontSize="{StaticResource FsTitle}"
+                         FontWeight="{StaticResource FwBold}" Foreground="{DynamicResource TextPrimaryBrush}"
+                         Margin="12,0,0,0" />
+              <TextBlock Text="Total a pagar" Style="{StaticResource EncabezadoTarjeta}" TextWrapping="Wrap" />
+            </DockPanel>
+            <TextBlock Text="{Binding TotalUsdTexto}" FontSize="{StaticResource FsBody}" HorizontalAlignment="Right"
                        Foreground="{DynamicResource TextMutedBrush}" />
-            <TextBlock Text="{Binding DescuentoTotalTexto}" Foreground="{DynamicResource TextSecondaryBrush}" />
-            <Border Style="{StaticResource ChipEstadoCobroStyle}" Margin="0,12,0,0">
+
+            <DockPanel Margin="0,8,0,0">
+              <TextBlock Text="Pagado" Style="{StaticResource DesgloseEtiqueta}" />
+              <TextBlock Text="{Binding PagadoTexto}" Style="{StaticResource DesgloseMonto}"
+                         FontWeight="{StaticResource FwMedium}" />
+            </DockPanel>
+            <Border Style="{StaticResource ChipEstadoCobroStyle}" Margin="0,8,0,0">
               <TextBlock Text="{Binding PendienteTexto}" FontSize="{StaticResource FsBody}"
                          FontWeight="{StaticResource FwMedium}" />
             </Border>
           </StackPanel>
         </Border>
 
-        <!-- Desglose fiscal -->
-        <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
+        <Border Style="{StaticResource SectionCardStyle}"
+                Visibility="{Binding CasheaConfirmadaTexto, Converter={StaticResource TextoAVis}}">
           <StackPanel>
-            <TextBlock Text="Desglose" Style="{StaticResource EncabezadoTarjeta}" Margin="0,0,0,8" />
-
-            <StackPanel Visibility="{Binding EsFactura, Converter={StaticResource BoolToVis}}">
-            <DockPanel Margin="0,0,0,4" Visibility="{Binding HayExento, Converter={StaticResource BoolToVis}}">
-              <TextBlock Text="Exento (E)" Style="{StaticResource DesgloseEtiqueta}" />
-              <TextBlock Text="{Binding ExentoTexto}" Style="{StaticResource DesgloseMonto}" />
-            </DockPanel>
-
-            <DockPanel>
-              <TextBlock Text="Base general (G)" Style="{StaticResource DesgloseEtiqueta}" />
-              <TextBlock Text="{Binding BaseGeneralTexto}" Style="{StaticResource DesgloseMonto}" />
-            </DockPanel>
-            <TextBlock Text="{Binding IvaGeneralTexto}" Style="{StaticResource DesgloseNota}" />
-
-            <StackPanel Visibility="{Binding HayReducida, Converter={StaticResource BoolToVis}}">
-              <DockPanel>
-                <TextBlock Text="Base reducida (R)" Style="{StaticResource DesgloseEtiqueta}" />
-                <TextBlock Text="{Binding BaseReducidaTexto}" Style="{StaticResource DesgloseMonto}" />
-              </DockPanel>
-              <TextBlock Text="{Binding IvaReducidaTexto}" Style="{StaticResource DesgloseNota}" />
-            </StackPanel>
-
-            <StackPanel Visibility="{Binding HayAdicional, Converter={StaticResource BoolToVis}}">
-              <DockPanel>
-                <TextBlock Text="Base adicional (A)" Style="{StaticResource DesgloseEtiqueta}" />
-                <TextBlock Text="{Binding BaseAdicionalTexto}" Style="{StaticResource DesgloseMonto}" />
-              </DockPanel>
-              <TextBlock Text="{Binding IvaAdicionalTexto}" Style="{StaticResource DesgloseNota}" />
-            </StackPanel>
-
-            <TextBlock Text="{Binding IgtfTexto}" Style="{StaticResource DesgloseNota}"
-                       Visibility="{Binding HayIgtf, Converter={StaticResource BoolToVis}}" />
-
-            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,8" />
-            </StackPanel>
-
-            <DockPanel>
-              <TextBlock Text="Pagado" Style="{StaticResource DesgloseEtiqueta}" />
-              <TextBlock Text="{Binding PagadoTexto}" Style="{StaticResource DesgloseMonto}"
-                         FontWeight="{StaticResource FwMedium}" />
-            </DockPanel>
+            <TextBlock Text="Cashea · inicial confirmada" Style="{StaticResource EncabezadoTarjeta}" />
+            <TextBlock Text="{Binding CasheaConfirmadaTexto}" TextWrapping="Wrap" Margin="0,8,0,0" />
+            <TextBlock Text="Si cierras la factura, puedes retomarla desde Órdenes Cashea." TextWrapping="Wrap"
+                       Margin="0,8,0,0" Foreground="{DynamicResource TextSecondaryBrush}" />
           </StackPanel>
         </Border>
 

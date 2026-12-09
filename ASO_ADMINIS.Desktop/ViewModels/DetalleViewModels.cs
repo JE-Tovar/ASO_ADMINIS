@@ -49,6 +49,8 @@ public sealed class VentaDetalleViewModel(Venta venta) : DetalleViewModelBase<Ve
 
     public string DocumentoAfectadoTexto => Services.TextosDeVenta.DocumentoAfectado(Documento);
 
+    public string DescuentoOrigenTexto => Services.TextosDeVenta.OrigenDescuento(Documento);
+
     // ---------------------------------------------------------------- Comprobante no fiscal
 
     /// <summary>Imprime la copia no fiscal (hoja carta) en la impresora que se elija.</summary>

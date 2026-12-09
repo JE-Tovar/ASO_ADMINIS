@@ -190,6 +190,8 @@ public sealed class BancoService
         {
             TipoIngresoTesoreria.Deposito => CategoriaMovimiento.DepositoEfectivo,
             TipoIngresoTesoreria.LiquidacionPunto => CategoriaMovimiento.LiquidacionPunto,
+            TipoIngresoTesoreria.AbonoDirecto when ingreso.Aplicaciones.Any(a => a.Origen == OrigenFondos.ReciboCliente)
+                => CategoriaMovimiento.CobroCliente,
             _ => CategoriaMovimiento.PagoFactura
         };
         if (previo is null)

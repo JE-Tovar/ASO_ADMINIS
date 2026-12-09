@@ -59,6 +59,8 @@
           <WrapPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,12,0,0">
             <Button Content="Nueva venta" Style="{StaticResource PrimaryButtonStyle}"
                     Command="{Binding AgregarCommand}" />
+            <Button Content="Órdenes Cashea" Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding OrdenesCasheaCommand}" />
             <Button Content="Nota de crédito" Style="{StaticResource SecondaryButtonStyle}"
                     ToolTip="Devolución total o parcial de la factura seleccionada"
                     Command="{Binding NotaCreditoCommand}" />
@@ -68,8 +70,6 @@
             <Button Content="Retención IVA" Style="{StaticResource SecondaryButtonStyle}"
                     ToolTip="Registrar el comprobante de retención que entregó el cliente por la factura seleccionada"
                     Command="{Binding RetencionCommand}" />
-            <Button Content="Descuentos por pago" Style="{StaticResource SecondaryButtonStyle}"
-                    Command="{Binding ConfigurarDescuentosCommand}" />
             <Button Content="Reembolsos" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ReembolsosCommand}" />
             <Button Content="Transmitir pendientes" Style="{StaticResource SecondaryButtonStyle}"
                     ToolTip="Envía al emisor fiscal los documentos hechos en papel de contingencia"

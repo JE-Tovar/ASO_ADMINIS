@@ -20,7 +20,7 @@ namespace ASO_ADMINIS.Desktop.Services;
 /// servicios: las reglas de un boleto (quién retira, a qué área) o de una compra (proveedor,
 /// cuenta por pagar) no aplican a una venta.
 /// </summary>
-public sealed class VentasService
+public sealed partial class VentasService
 {
     private const string Prefijo = "VTA-";
     private const string PrefijoOrden = "ODE-";
@@ -42,6 +42,7 @@ public sealed class VentasService
     private readonly CuentasPorCobrarService? _cuentasPorCobrar;
     private readonly Func<int, Organizacion?> _leerOrganizacion;
     private readonly ICrudDataSource<ReglaDescuentoPago, int>? _reglas;
+    private readonly JornadasCaja? _jornadas;
 
     public VentasService(IVentaDataSource ventas,
                          IArticuloDataSource articulos,
@@ -57,7 +58,9 @@ public sealed class VentasService
                          IRangoContingenciaDataSource? rangos = null,
                          CuentasPorCobrarService? cuentasPorCobrar = null,
                          ICrudDataSource<ReglaDescuentoPago, int>? reglas = null,
-                         Func<int, Organizacion?>? leerOrganizacion = null)
+                         Func<int, Organizacion?>? leerOrganizacion = null,
+                         ICrudDataSource<OrdenCashea, int>? ordenesCashea = null,
+                         JornadasCaja? jornadas = null)
     {
         _ventas = ventas;
         _articulos = articulos;
@@ -76,16 +79,14 @@ public sealed class VentasService
         _cuentasPorCobrar = cuentasPorCobrar;
         _reglas = reglas;
         _leerOrganizacion = leerOrganizacion ?? (_ => _organizacion());
+        _ordenesCashea = ordenesCashea;
+        _jornadas = jornadas;
     }
 
     public decimal DeudaVigenteCliente(int clienteId) => _cuentasPorCobrar?.DeudaVigente(clienteId) ?? 0m;
 
     internal static bool RequiereReferenciaPago(MetodoPago metodo) =>
         TesoreriaService.EsPagoDirecto(metodo) || metodo == MetodoPago.Cashea;
-
-    private static bool EsAdministrador(Usuario u, int organizacionId) =>
-        u.OrganizacionId == organizacionId && u.Activo && !u.DebeCambiarPassword &&
-        u.Rol is Rol.AdministradorOrganizacion or Rol.Desarrollador;
 
     internal AprobacionVenta AutorizarAccion(Venta borrador, AccionProtegidaVenta accion, string clave)
     {
@@ -94,6 +95,8 @@ public sealed class VentasService
         var configuracion = _leerOrganizacion(Emisora.Id);
         if (configuracion is null || string.IsNullOrEmpty(configuracion.ClaveVentasHash))
             throw new InvalidOperationException("Configura la clave maestra de ventas en Administración · Organización.");
+        if (PoliticaSeguridad.ErrorClaveVentas(clave) is { } error)
+            throw new InvalidOperationException($"{error} Si tu clave anterior tiene otro formato, cámbiala en Administración · Organización.");
         if (!Passwords.Verificar(clave, configuracion.ClaveVentasHash, configuracion.ClaveVentasSalt))
             throw new InvalidOperationException("La clave maestra de ventas es incorrecta.");
 
@@ -102,33 +105,6 @@ public sealed class VentasService
         FijarDesdeCatalogo(propuesta);
         Preparar(propuesta);
         return new AprobacionVenta(propuesta, accion, operador, configuracion.Id, configuracion.ClaveVentasSalt);
-    }
-
-    public bool PuedeConfigurarDescuentos => _reglas is not null &&
-        _sesion.UsuarioActual is { } usuario && _organizacion() is { } org && EsAdministrador(usuario, org.Id);
-
-    public IReadOnlyList<ReglaDescuentoPago> ReglasDescuento() => _reglas?.GetAll().ToList() ?? [];
-
-    public void GuardarReglaDescuento(MetodoPago metodo, decimal porcentaje)
-    {
-        if (!PuedeConfigurarDescuentos || _reglas is null)
-            throw new InvalidOperationException("Solo un administrador puede configurar descuentos por medio de pago.");
-        if (!Enum.IsDefined(metodo) || porcentaje is < 0m or >= 100m || decimal.Round(porcentaje, 2) != porcentaje)
-            throw new InvalidOperationException("Indique un porcentaje entre 0 y 99,99, con hasta dos decimales.");
-
-        UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () =>
-        {
-            var regla = _reglas.GetAll().SingleOrDefault(r => r.Metodo == metodo);
-            if (regla is null && porcentaje > 0)
-                _reglas.Add(new ReglaDescuentoPago { Metodo = metodo, Porcentaje = porcentaje });
-            else if (regla is not null && porcentaje == 0)
-                _reglas.Delete(regla.Id);
-            else if (regla is not null)
-            {
-                regla.Porcentaje = porcentaje;
-                _reglas.Update(regla);
-            }
-        });
     }
 
     public IEmisorFiscal Emisor => _emisor;
@@ -143,7 +119,7 @@ public sealed class VentasService
     /// Completa renglones y totales de una factura en borrador con la tasa del documento. Lo
     /// usa el editor en vivo y lo repite <see cref="EmitirFactura"/> antes de emitir.
     /// </summary>
-    public void Preparar(Venta factura, MetodoPago? medioPrevio = null, bool vistaPrevia = false)
+    public void Preparar(Venta factura, MetodoPago? medioPrevisto = null, bool aplicarDescuentoAutomatico = true)
     {
         var org = Emisora;
         foreach (var linea in factura.Lineas)
@@ -161,10 +137,15 @@ public sealed class VentasService
 
         factura.DescuentoAutomaticoPorcentaje = 0m;
         var manual = TieneDescuentoManual(factura);
-        var medios = factura.Pagos.Where(p => p.MontoBs > 0).Select(p => p.Metodo).Distinct().ToArray();
-        var medio = vistaPrevia ? medioPrevio : medios.Length == 1 ? medios[0] : (MetodoPago?)null;
-        if (!manual && !factura.EsCortesiaCompleta && factura.CondicionPago == CondicionVenta.Contado && medio is { } metodo)
-            factura.DescuentoAutomaticoPorcentaje = ReglasDescuento().FirstOrDefault(r => r.Metodo == metodo)?.Porcentaje ?? 0m;
+        if (aplicarDescuentoAutomatico && _reglas is not null && !manual && !factura.EsCortesiaCompleta &&
+            factura.CondicionPago == CondicionVenta.Contado)
+        {
+            var medios = factura.Pagos.Where(p => p.MontoBs > 0).Select(p => p.Metodo);
+            if (medioPrevisto is { } previsto)
+                medios = medios.Append(previsto);
+            if (medios.Distinct().Take(2).ToArray() is [var metodo] && metodo != MetodoPago.Cashea)
+                factura.DescuentoAutomaticoPorcentaje = _reglas.GetAll().FirstOrDefault(r => r.Metodo == metodo)?.Porcentaje ?? 0m;
+        }
 
         if ((manual || factura.DescuentoAutomaticoPorcentaje > 0m) && PorcentajesValidos(factura) &&
             factura.Lineas.All(l => l.Monto >= 0))
@@ -274,14 +255,14 @@ public sealed class VentasService
             return false;
         }
 
-        if (_caja() is null)
+        if (_caja() is not { } caja)
         {
             error = "Tu usuario no tiene una caja activa asignada. Pídela al administrador en Administración · Usuarios.";
             return false;
         }
 
-        error = null;
-        return true;
+        error = _jornadas?.Impedimento(caja);
+        return error is null;
     }
 
     /// <summary>
@@ -311,6 +292,12 @@ public sealed class VentasService
     /// </summary>
     public bool Validar(Venta factura, out string? error)
     {
+        if (factura.EsOrdenEntrega && factura.Pagos.Any(p => p.Metodo == MetodoPago.Cashea))
+        {
+            error = "Cashea solo se admite al emitir una factura.";
+            return false;
+        }
+
         if (!PuedeEmitir(out error))
             return false;
 
@@ -455,7 +442,7 @@ public sealed class VentasService
         var pendiente = CalculoFiscal.Pendiente(factura);
         var pagosCashea = factura.Pagos.Count(p => p.Metodo == MetodoPago.Cashea);
         if (pagosCashea != 0 && (factura.CondicionPago != CondicionVenta.Contado ||
-            pagosCashea != 1 || factura.Pagos.Count < 2 || pendiente != 0m))
+            pagosCashea != 1 || factura.Pagos.Count < 2 || pendiente > 0m))
         {
             error = "Cashea requiere una venta de contado con un anticipo, un solo pago Cashea y el total exacto del cobro.";
             return false;
@@ -540,14 +527,21 @@ public sealed class VentasService
         if (borrador.EsOrdenEntrega)
             throw new InvalidOperationException("Use el registro de órdenes de entrega para este documento.");
 
+        var referencia = borrador.Pagos.FirstOrDefault(p => p.Metodo == MetodoPago.Cashea)?.Referencia;
+        if (_ordenesCashea is not null && referencia is not null)
+            return EmitirOrdenCashea(referencia, usuarioId, borrador);
         return RegistrarVenta(borrador, TipoDocumentoVenta.Factura, usuarioId);
     }
 
     public Venta RegistrarOrdenEntrega(Venta borrador, int usuarioId) =>
         RegistrarVenta(borrador, TipoDocumentoVenta.OrdenEntrega, usuarioId);
 
-    private Venta RegistrarVenta(Venta borrador, TipoDocumentoVenta tipo, int usuarioId)
+    private Venta RegistrarVenta(Venta borrador, TipoDocumentoVenta tipo, int usuarioId,
+        OrdenCashea? ordenCashea = null, Action? alIntentarEmitir = null)
     {
+        if (tipo == TipoDocumentoVenta.Factura && _ordenesCashea is not null && ordenCashea is null &&
+            borrador.Pagos.Any(p => p.Metodo == MetodoPago.Cashea))
+            throw new InvalidOperationException("Confirme la orden en la ventana de Cashea para emitir su factura.");
         if (!_sesion.Puede(Permisos.Ventas.Crear))
             throw new InvalidOperationException("No tienes permiso para registrar ventas.");
 
@@ -560,9 +554,20 @@ public sealed class VentasService
         {
             if (!PuedeFacturar(out var turnoCerrado))
                 throw new InvalidOperationException(turnoCerrado);
+            RegistrarActividadJornada();
             var venta = PrepararNueva(borrador, tipo, usuarioId);
             FijarDesdeCatalogo(venta);
             Preparar(venta);
+            if (ordenCashea is not null)
+            {
+                var actual = _ordenesCashea!.GetById(ordenCashea.Id);
+                if (actual?.Estado != EstadoOrdenCashea.EmisionPorRevisar || actual.IntentoEmision != ordenCashea.IntentoEmision)
+                    throw new InvalidOperationException("El intento de emisión cambió. Consulte el estado en Órdenes Cashea.");
+                VerificarImportesCashea(venta, ordenCashea.InicialBs, ordenCashea.FinanciadoBs);
+                venta.CajaId = ordenCashea.CajaId;
+                venta.CajaCodigo = ordenCashea.Caja;
+                venta.TurnoId = ordenCashea.TurnoId;
+            }
             if (!Validar(venta, out var error))
                 throw new InvalidOperationException(error);
             FijarAprobaciones(venta);
@@ -575,6 +580,14 @@ public sealed class VentasService
             {
                 RegistrarSalida(guardada, usuarioId);
                 _cuentasPorCobrar?.CrearDesdeFactura(guardada, usuarioId);
+                if (ordenCashea is not null)
+                {
+                    ordenCashea.FacturaId = guardada.Id;
+                    ordenCashea.NumeroFiscal = guardada.NumeroFiscal;
+                    ordenCashea.Estado = EstadoOrdenCashea.FacturaPorVincular;
+                    ordenCashea.IntentoEmision = null;
+                    _ordenesCashea!.Update(ordenCashea);
+                }
             }
 
             Venta guardada;
@@ -586,6 +599,7 @@ public sealed class VentasService
             }
             else
             {
+                alIntentarEmitir?.Invoke();
                 guardada = EmitirYGuardar(venta, RegistrarEfectos);
             }
             foreach (var aprobacion in borrador.Aprobaciones.Values)
@@ -601,6 +615,8 @@ public sealed class VentasService
     /// </summary>
     public Venta RegistrarEnContingencia(Venta borrador, string numeroDocumento, string numeroControl, int usuarioId)
     {
+        if (_ordenesCashea is not null && borrador.Pagos.Any(p => p.Metodo == MetodoPago.Cashea))
+            throw new InvalidOperationException("Retome la factura desde Órdenes Cashea cuando el emisor esté disponible.");
         if (borrador.EsOrdenEntrega)
             throw new InvalidOperationException("Las órdenes de entrega se registran directamente.");
 
@@ -616,6 +632,7 @@ public sealed class VentasService
         // y el correlativo se comprueban y se escriben sin que otra caja se cuele.
         return UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () =>
         {
+        RegistrarActividadJornada();
         // El número tiene que ser de un talonario autorizado y activo, y no estar usado. Sin
         // talonarios cargados no se registra nada: un número de control inventado no vale.
         control = RangosContingencia.Resolver(control, _rangos?.GetAll() ?? [], NumerosDeControlUsados()).NumeroControl;
@@ -673,15 +690,24 @@ public sealed class VentasService
         if (!_sesion.Puede(Permisos.Ventas.Contingencia))
             throw new InvalidOperationException("No tienes permiso para transmitir documentos de contingencia.");
 
+        var caja = _caja();
+        var pendientes = PendientesDeTransmitir().Where(v => _jornadas is null || v.CajaCodigo == caja?.Codigo);
         var transmitidos = 0;
-        foreach (var documento in PendientesDeTransmitir())
+        foreach (var pendiente in pendientes)
         {
-            _emisor.TransmitirContingencia(documento, Emisora);
-
-            _ventas.MarcarTransmitido(documento.Id, DateTime.Now);
-            transmitidos++;
+            var transmitido = UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () =>
+            {
+                var documento = _ventas.GetById(pendiente.Id);
+                if (documento?.Estado != EstadoVenta.PendienteTransmitir)
+                    return false;
+                RegistrarActividadJornada();
+                _emisor.TransmitirContingencia(documento, Emisora);
+                _ventas.MarcarTransmitido(documento.Id, DateTime.Now);
+                return true;
+            });
+            if (transmitido)
+                transmitidos++;
         }
-
         return transmitidos;
     }
 
@@ -1015,6 +1041,7 @@ public sealed class VentasService
     /// </summary>
     private Venta EmitirYGuardar(Venta documento, Action<Venta>? despues)
     {
+        RegistrarActividadJornada();
         ResultadoFiscal resultado;
         try
         {
@@ -1076,6 +1103,16 @@ public sealed class VentasService
 
             return guardada;
         }
+    }
+
+    private void RegistrarActividadJornada()
+    {
+        if (_jornadas is not { } jornadas)
+            return;
+        var caja = _caja() ?? throw new InvalidOperationException("Tu usuario no tiene una caja activa asignada.");
+        if (jornadas.Impedimento(caja) is { } impedimento)
+            throw new InvalidOperationException(impedimento);
+        jornadas.RegistrarDia(caja.Id, jornadas.Ahora);
     }
 
     private static EmitidoSinGuardarException EmitidoSinGuardar(Venta documento, Exception ex)

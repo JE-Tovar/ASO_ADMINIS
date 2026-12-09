@@ -89,7 +89,7 @@
         <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Monedas}"
                   DisplayMemberPath="Texto" SelectedItem="{Binding Moneda}" />
       </controls:FormField>
-      <controls:FormField Etiqueta="Monto en la moneda de la operación">
+      <controls:FormField Etiqueta="{Binding MontoEtiqueta}" Ayuda="{Binding MontoAyuda}">
         <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Monto, UpdateSourceTrigger=PropertyChanged}" />
       </controls:FormField>
       <controls:FormField Etiqueta="Comisión (Bs)" Visibility="{Binding EsLiquidacion, Converter={StaticResource VisibleOperacion}}">
@@ -175,6 +175,32 @@
     </controls:FormField>
   </DataTemplate>
 
+  <DataTemplate DataType="{x:Type vm:OrdenCasheaEditorViewModel}">
+    <views:OrdenCasheaEditorView />
+  </DataTemplate>
+  <DataTemplate DataType="{x:Type vm:ConfirmacionPagoCasheaViewModel}">
+    <StackPanel>
+      <TextBlock Text="¿La inicial y el financiado coinciden con la orden del Portal de Aliados?"
+                 TextWrapping="Wrap" Margin="0,0,0,12" />
+      <controls:Dato Etiqueta="Orden Cashea" Valor="{Binding Orden}" Margin="0,0,0,8" />
+      <WrapPanel>
+        <controls:Dato Etiqueta="Inicial" Valor="{Binding Inicial}" Margin="0,0,16,0" />
+        <controls:Dato Etiqueta="Financiado" Valor="{Binding Financiado}" />
+      </WrapPanel>
+    </StackPanel>
+  </DataTemplate>
+  <DataTemplate DataType="{x:Type vm:OrdenesCasheaViewModel}">
+    <views:OrdenesCasheaView />
+  </DataTemplate>
+  <DataTemplate DataType="{x:Type vm:ConfirmacionVinculoCasheaViewModel}">
+    <StackPanel>
+      <TextBlock Text="¿Vinculaste esta factura a la orden en el Portal de Aliados?"
+                 TextWrapping="Wrap" Margin="0,0,0,12" />
+      <controls:Dato Etiqueta="Orden Cashea" Valor="{Binding Orden}" Margin="0,0,0,8" />
+      <controls:Dato Etiqueta="Número fiscal" Valor="{Binding NumeroFiscal}" />
+    </StackPanel>
+  </DataTemplate>
+
   <DataTemplate DataType="{x:Type vm:VentaEditorViewModel}">
     <views:VentaEditorView />
   </DataTemplate>
@@ -205,6 +231,49 @@
 
   <DataTemplate DataType="{x:Type vm:CerrarTurnoEditorViewModel}">
     <views:CerrarTurnoEditorView />
+  </DataTemplate>
+  <DataTemplate DataType="{x:Type vm:RevisarZEditorViewModel}">
+    <StackPanel>
+      <TextBlock Text="{Binding Descripcion}" Margin="0,0,0,8" />
+      <controls:FormField Etiqueta="Resultado de la revisión">
+        <ComboBox Style="{StaticResource FormComboBoxStyle}" SelectedValuePath="Tag" SelectedValue="{Binding Resultado}">
+          <ComboBoxItem Content="La máquina no emitió el Z" Tag="{x:Static vm:ResultadoRevisionZ.SinEmitir}" />
+          <ComboBoxItem Content="La máquina ya emitió el Z" Tag="{x:Static vm:ResultadoRevisionZ.Emitido}" />
+        </ComboBox>
+      </controls:FormField>
+      <StackPanel Visibility="{Binding PideReporte, Converter={StaticResource BoolToVis}}">
+        <UniformGrid Columns="2">
+          <controls:FormField Etiqueta="Número de Z" Margin="0,0,8,8">
+            <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Numero}" />
+          </controls:FormField>
+          <controls:FormField Etiqueta="Cantidad de documentos">
+            <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Documentos}" />
+          </controls:FormField>
+          <controls:FormField Etiqueta="Fecha del Z" Margin="0,0,8,8">
+            <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding Fecha}" />
+          </controls:FormField>
+          <controls:FormField Etiqueta="Hora del Z (HH:mm:ss)">
+            <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Hora}" />
+          </controls:FormField>
+        </UniformGrid>
+        <ItemsControl ItemsSource="{Binding Importes}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <controls:FormField Etiqueta="{Binding Etiqueta}" Margin="0,0,8,8">
+                <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Valor}" />
+              </controls:FormField>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+      <controls:FormField Etiqueta="Motivo de la revisión">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="500" TextWrapping="Wrap"
+                 Text="{Binding Motivo}" />
+      </controls:FormField>
+    </StackPanel>
   </DataTemplate>
 
   <DataTemplate DataType="{x:Type vm:EntregaEfectivoEditorViewModel}">

@@ -128,22 +128,26 @@ public static class DataSourceFactory
         return new CuentasPorCobrarService(CrearCuentasPorCobrar(), CrearCobrosCliente(),
             CrearMovimientosCuentaPorCobrar(), banco, CrearCuentasBancarias(), CrearTurnos(),
             CrearTasasCambio(), CrearOrganizaciones(), sesion, new SqlAplicacionSaldoClienteDataSource(), CrearTesoreria(sesion),
-            new SqlCargoClienteDataSource(), new SqlRetencionIslrDataSource());
+            new SqlCargoClienteDataSource(), new SqlRetencionIslrDataSource(), CrearJornadasCaja());
     }
 
     public static TesoreriaService CrearTesoreria(ISesionActual sesion) =>
         new(CrearTurnos(), CrearVentas(), CrearCobrosCliente(), new SqlEntregaEfectivoDataSource(),
             new SqlIngresoTesoreriaDataSource(), CrearMovimientosBanco(),
             new BancoService(CrearMovimientosBanco(), CrearCuentasBancarias(), sesion), sesion,
-            new SqlAsignacionTurnoPuntoDataSource());
+            new SqlAsignacionTurnoPuntoDataSource(), new SqlOrdenCasheaDataSource());
+
+    public static JornadasCaja CrearJornadasCaja() => new(new SqlJornadaCajaDataSource(), CrearTurnos());
+
+    public static ICrudDataSource<ReglaDescuentoPago, int> CrearReglasDescuentoPago() => new SqlReglaDescuentoPagoDataSource();
 
     public static TurnosService CrearServicioTurnos(ISesionActual sesion) =>
-        new(CrearTurnos(), CrearVentas(), sesion, CrearCobrosCliente(), new SqlReembolsoVentaDataSource());
+        new(CrearTurnos(), CrearVentas(), sesion, CrearCobrosCliente(), new SqlReembolsoVentaDataSource(), CrearJornadasCaja());
 
     public static OperacionesVentaService CrearOperacionesVenta(ISesionActual sesion) =>
         new(CrearVentas(), new SqlReembolsoVentaDataSource(), new SqlMovimientoCasheaDataSource(),
             new BancoService(CrearMovimientosBanco(), CrearCuentasBancarias(), sesion), CrearServicioTurnos(sesion),
-            CrearServicioCuentasPorCobrar(sesion), CrearTasasCambio(), sesion);
+            CrearServicioCuentasPorCobrar(sesion), CrearTasasCambio(), sesion, new SqlOrdenCasheaDataSource());
 
     /// <summary>El emisor fiscal de esta instalación (ver Services/Fiscal/EmisoresFiscales.cs).</summary>
     public static Services.Fiscal.IEmisorFiscal CrearEmisorFiscal() =>

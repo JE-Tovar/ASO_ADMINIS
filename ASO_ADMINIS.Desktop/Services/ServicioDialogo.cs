@@ -16,10 +16,10 @@ public class ServicioDialogo : IServicioDialogo
         // XAML se parsea, y un formulario largo (la remesa) necesita más de los 420 por defecto.
         var ventana = new CrudEditorWindow { DataContext = editor, Width = editor.AnchoEditor };
 
-        if (Application.Current?.MainWindow is { } owner && owner != ventana)
+        var aplicacion = Application.Current;
+        var owner = aplicacion?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? aplicacion?.MainWindow;
+        if (owner is not null)
             ventana.Owner = owner;
-
-        editor.SolicitarCierre += (_, guardo) => ventana.DialogResult = guardo;
 
         // La escala de la interfaz no llegaba aqui: el LayoutTransform vivia solo en MainWindow,
         // asi que a 125 % el shell crecia y los formularios se quedaban a 100 %.
@@ -51,7 +51,16 @@ public class ServicioDialogo : IServicioDialogo
             ventana.MaxHeight = areaTrabajo.Height * 0.9;
         }
 
-        return ventana.ShowDialog() == true;
+        void CerrarAlFinalizar(object? sender, bool guardo) => ventana.DialogResult = guardo;
+        editor.SolicitarCierre += CerrarAlFinalizar;
+        try
+        {
+            return ventana.ShowDialog() == true;
+        }
+        finally
+        {
+            editor.SolicitarCierre -= CerrarAlFinalizar;
+        }
     }
 
     public bool Confirmar(string titulo, string mensaje)

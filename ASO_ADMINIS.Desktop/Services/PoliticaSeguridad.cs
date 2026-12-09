@@ -13,6 +13,7 @@ public static class PoliticaSeguridad
     public static readonly TimeSpan DuracionBloqueo = TimeSpan.FromMinutes(15);
 
     public const int LargoMinimoPassword = 8;
+    private const int LargoMinimoClaveVentas = 4;
 
     /// <summary>Minutos sin uso antes de pedir la contraseña de nuevo, si la organización no dice otra cosa.</summary>
     public const int MinutosInactividadPorDefecto = 15;
@@ -22,6 +23,11 @@ public static class PoliticaSeguridad
 
     public static string DescripcionPassword =>
         $"Al menos {LargoMinimoPassword} caracteres, con letras y números, y distinta del nombre de usuario.";
+
+    internal static string? ErrorClaveVentas(string? clave) =>
+        clave is null || clave.Length < LargoMinimoClaveVentas || clave.Any(c => !char.IsAsciiDigit(c))
+            ? $"La clave maestra de ventas debe tener al menos {LargoMinimoClaveVentas} dígitos del 0 al 9."
+            : null;
 
     /// <returns>El problema de la contraseña, o null si cumple.</returns>
     public static string? ErrorPassword(string? password, string? nombreUsuario = null)

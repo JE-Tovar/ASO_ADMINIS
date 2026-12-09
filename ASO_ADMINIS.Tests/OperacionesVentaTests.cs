@@ -24,12 +24,19 @@ public sealed class OperacionesVentaTests
         _montaje.Ventas.EmitirNotaCredito(factura, [(factura.Lineas[0], cantidad)], "Devolución", 1);
 
     [Fact]
-    public void Una_orden_con_cashea_puede_liquidar_su_saldo()
+    public void Cashea_se_rechaza_en_ordenes_nuevas_y_las_existentes_pueden_liquidarse()
     {
         var borrador = Escenario.Borrador();
         borrador.Pagos[0].MontoBs = 100m;
         borrador.Pagos.Add(new VentaPago { Metodo = MetodoPago.Cashea, MontoBs = 300m, Referencia = "CAS-ODE" });
-        var orden = _montaje.Ventas.RegistrarOrdenEntrega(borrador, 1);
+        var error = Assert.Throws<InvalidOperationException>(() => _montaje.Ventas.RegistrarOrdenEntrega(borrador, 1));
+        Assert.Contains("Cashea solo se admite al emitir una factura.", error.Message);
+        Assert.Empty(_ventas.GetAll());
+
+        borrador.Tipo = TipoDocumentoVenta.OrdenEntrega;
+        borrador.Numero = "ODE-000001";
+        _montaje.Ventas.Preparar(borrador);
+        var orden = _ventas.Add(borrador);
         var cuenta = _montaje.CuentasBancariasFuente.Add(new CuentaBancaria { Nombre = "Banco", Moneda = "Bs" });
 
         Assert.Equal(orden.Numero, Assert.Single(_servicio.SaldosCashea()).Factura.NumeroComercial);

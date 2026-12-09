@@ -192,6 +192,21 @@ public class AsoAdminisDbContext : DbContext
             entity.Property(r => r.MotivoAnulacion).HasMaxLength(500);
         });
 
+        modelBuilder.Entity<OrdenCashea>(entity =>
+        {
+            entity.ToTable("OrdenesCashea");
+            entity.HasIndex(o => new { o.OrganizacionId, o.Numero }).IsUnique();
+            entity.HasIndex(o => new { o.OrganizacionId, o.FacturaId }).IsUnique()
+                .HasFilter("[FacturaId] IS NOT NULL");
+            entity.Property(o => o.Numero).HasMaxLength(60);
+            entity.Property(o => o.Cliente).HasMaxLength(200);
+            entity.Property(o => o.Caja).HasMaxLength(20);
+            entity.Property(o => o.NumeroFiscal).HasMaxLength(30);
+            entity.Property(o => o.InicialBs).HasPrecision(18, 2);
+            entity.Property(o => o.FinanciadoBs).HasPrecision(18, 2);
+            entity.HasOne<Venta>().WithMany().HasForeignKey(o => o.FacturaId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<MovimientoCashea>(entity =>
         {
             entity.ToTable("MovimientosCashea");
@@ -399,6 +414,17 @@ public class AsoAdminisDbContext : DbContext
                          nameof(Turno.FondoTexto), nameof(Turno.DiferenciaTexto), nameof(Turno.Cuadra)
                      })
                 entity.Ignore(derivada);
+        });
+
+        modelBuilder.Entity<JornadaCaja>(entity =>
+        {
+            entity.ToTable("JornadasCaja");
+            entity.Property(j => j.Dia).HasColumnType("date");
+            entity.Property(j => j.SerialEmisor).HasMaxLength(40);
+            entity.Property(j => j.MotivoRevision).HasMaxLength(500);
+            entity.HasIndex(j => new { j.OrganizacionId, j.CajaId, j.Dia }).IsUnique();
+            entity.HasOne<Caja>().WithMany().HasForeignKey(j => j.CajaId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<CierreZ>().WithMany().HasForeignKey(j => j.CierreZId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<CierreZ>(entity =>

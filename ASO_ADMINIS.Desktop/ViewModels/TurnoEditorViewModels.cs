@@ -64,23 +64,30 @@ public sealed class AbrirTurnoEditorViewModel(Caja caja, string cajero) : CrudEd
 public sealed class CerrarTurnoEditorViewModel : CrudEditorViewModelBase
 {
     private readonly Turno _turno;
+    private readonly bool _cerrarJornada;
 
-    public CerrarTurnoEditorViewModel(Turno turno, decimal esperadoBs, decimal esperadoDivisa, bool esAjeno)
+    public CerrarTurnoEditorViewModel(Turno turno, decimal esperadoBs, decimal esperadoDivisa, bool esAjeno,
+        bool cerrarJornada = false, bool requiereZ = false)
     {
         _turno = turno;
+        _cerrarJornada = cerrarJornada;
         EsperadoBs = esperadoBs;
         EsperadoDivisa = esperadoDivisa;
         Descripcion = $"{turno.CajaCodigo} · {turno.UsuarioNombre} · abierto {turno.AperturaTexto} con fondo {turno.FondoTexto}.";
         AvisoAjeno = esAjeno
             ? $"Estás cerrando el turno de {turno.UsuarioNombre}: quedará firmado a tu nombre."
             : string.Empty;
+        AvisoJornada = cerrarJornada && requiereZ
+            ? "Al confirmar el arqueo se solicita el reporte Z de esta caja."
+            : string.Empty;
     }
 
-    public override string Titulo => $"Cerrar turno en {_turno.CajaCodigo}";
-    public override string TextoAccion => "Cerrar turno";
+    public override string Titulo => $"{TextoAccion} en {_turno.CajaCodigo}";
+    public override string TextoAccion => _cerrarJornada ? "Cerrar jornada" : "Cerrar turno";
 
     public string Descripcion { get; }
     public string AvisoAjeno { get; }
+    public string AvisoJornada { get; }
     public bool HayAvisoAjeno => AvisoAjeno.Length > 0;
 
     public decimal EsperadoBs { get; }

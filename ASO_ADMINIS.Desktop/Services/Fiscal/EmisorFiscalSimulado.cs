@@ -122,6 +122,8 @@ public sealed class EmisorFiscalSimulado : IEmisorFiscal
         var resumen = Resumen(estado, DateTime.Now);
         estado.Dia = new Acumulado();
         GuardarEstado(estado);
+        if (_incierto)
+            throw new EmisionInciertaException($"El emisor no confirmó el resultado del Z. Revisa el reporte {resumen.NumeroZ} en el simulador.");
         return resumen;
     }
 

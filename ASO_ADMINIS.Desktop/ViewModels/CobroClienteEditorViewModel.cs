@@ -12,7 +12,6 @@ public sealed class CobroClienteEditorViewModel : CrudEditorViewModelBase<CobroC
     {
         _cuenta = cuenta;
         _servicio = servicio;
-        Cuentas = servicio.CuentasActivas();
         CobrarTodoCommand = new RelayCommand(CobrarTodo);
     }
 
@@ -22,7 +21,6 @@ public sealed class CobroClienteEditorViewModel : CrudEditorViewModelBase<CobroC
     public string Descripcion => $"{_cuenta.ClienteTexto} · saldo Bs {_cuenta.SaldoBs:N2} (≈ US$ {_cuenta.SaldoUsdReferencia:N2} a la tasa de emisión)";
     public IReadOnlyList<PagoVentaEditorViewModel.OpcionMetodoPago> Metodos { get; } =
         PagoVentaEditorViewModel.Metodos.Where(m => m.Valor != MetodoPago.Cashea).ToArray();
-    public IReadOnlyList<CuentaBancaria> Cuentas { get; }
     public RelayCommand CobrarTodoCommand { get; }
 
     private PagoVentaEditorViewModel.OpcionMetodoPago? _metodoSeleccionado;
@@ -37,10 +35,12 @@ public sealed class CobroClienteEditorViewModel : CrudEditorViewModelBase<CobroC
     }
 
     public bool EsDivisa => MetodoSeleccionado is { } m && Venta.EsDivisa(m.Valor);
-    public bool RequiereBanco => MetodoSeleccionado is { } m && TesoreriaService.EsPagoBancario(m.Valor);
-    public string DestinoTexto => MetodoSeleccionado?.Valor is { } metodo && TesoreriaService.EsPagoPunto(metodo)
-        ? "Requiere un turno abierto. El pago quedará pendiente en el lote de ese turno en Banco."
-        : RequiereBanco ? "Verifique el abono en la cuenta antes de registrar el recibo." : string.Empty;
+    private bool EsPunto => MetodoSeleccionado is { } m && TesoreriaService.EsPagoPunto(m.Valor);
+    private bool RequiereReferencia => MetodoSeleccionado is { } m && VentasService.RequiereReferenciaPago(m.Valor);
+    public bool MuestraReferencia => !EsPunto;
+    public string AvisoBanco => EsPunto
+        ? "Requiere un turno abierto. La cuenta bancaria y la referencia se indican al liquidar el punto en Banco."
+        : RequiereReferencia ? "La cuenta de destino se elige en Banco, en Pendientes de ingreso." : string.Empty;
     public string MonedaTexto => EsDivisa ? "Monto recibido (US$)" : "Monto recibido (Bs)";
     public string EquivalenteTexto => EsDivisa
         ? Tasa > 0 && MontoValor > 0
@@ -84,13 +84,6 @@ public sealed class CobroClienteEditorViewModel : CrudEditorViewModelBase<CobroC
         set => SetProperty(ref _referencia, value);
     }
 
-    private CuentaBancaria? _cuentaSeleccionada;
-    public CuentaBancaria? CuentaSeleccionada
-    {
-        get => _cuentaSeleccionada;
-        set => SetProperty(ref _cuentaSeleccionada, value);
-    }
-
     private void CobrarTodo()
     {
         var monto = EsDivisa
@@ -101,8 +94,8 @@ public sealed class CobroClienteEditorViewModel : CrudEditorViewModelBase<CobroC
 
     private void AvisarCalculo()
     {
-        foreach (var nombre in new[] { nameof(EsDivisa), nameof(RequiereBanco), nameof(MonedaTexto),
-                     nameof(EquivalenteTexto), nameof(AvisoIgtf), nameof(DestinoTexto) })
+        foreach (var nombre in new[] { nameof(EsDivisa), nameof(MuestraReferencia), nameof(AvisoBanco),
+                     nameof(MonedaTexto), nameof(EquivalenteTexto), nameof(AvisoIgtf) })
             OnPropertyChanged(nombre);
     }
 
@@ -123,14 +116,9 @@ public sealed class CobroClienteEditorViewModel : CrudEditorViewModelBase<CobroC
             error = "La fecha debe estar entre la emisión de la factura y hoy.";
             return false;
         }
-        if (RequiereBanco && CuentaSeleccionada is null)
+        if (RequiereReferencia && Referencia.Trim().Length is 0 or > 60)
         {
-            error = "Seleccione la cuenta bancaria de destino.";
-            return false;
-        }
-        if (RequiereBanco && string.IsNullOrWhiteSpace(Referencia))
-        {
-            error = "Indique la referencia del cobro bancario.";
+            error = "Indique la referencia del cobro bancario (hasta 60 caracteres).";
             return false;
         }
         if (!EsDivisa && MontoValor - _cuenta.SaldoBs > 0.005m)
@@ -148,7 +136,6 @@ public sealed class CobroClienteEditorViewModel : CrudEditorViewModelBase<CobroC
         Metodo = MetodoSeleccionado!.Valor,
         MontoBs = EsDivisa ? 0 : CalculoFiscal.Redondear(MontoValor),
         MontoDivisa = EsDivisa ? MontoValor : 0,
-        Referencia = Referencia.Trim(),
-        CuentaBancariaId = RequiereBanco ? CuentaSeleccionada?.Id : null
+        Referencia = EsPunto ? string.Empty : Referencia.Trim()
     };
 }

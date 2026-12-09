@@ -19,15 +19,18 @@ public sealed class OperacionVentaEditorViewModel : CrudEditorViewModelBase
     private Venta? _nota;
     private readonly Func<int, decimal>? _disponiblePorNota;
     private readonly decimal _disponibleInicial;
+    private readonly bool _permiteAjusteCero;
 
     public OperacionVentaEditorViewModel(OperacionVenta operacion, string documento, decimal disponible,
-        IReadOnlyList<CuentaBancaria> cuentas, IReadOnlyList<Venta>? notas = null, Func<int, decimal>? disponiblePorNota = null)
+        IReadOnlyList<CuentaBancaria> cuentas, IReadOnlyList<Venta>? notas = null, Func<int, decimal>? disponiblePorNota = null,
+        bool permiteAjusteCero = false)
     {
         _operacion = operacion;
         Documento = documento;
         _disponibleInicial = disponible;
         _cuentas = cuentas;
         _disponiblePorNota = disponiblePorNota;
+        _permiteAjusteCero = permiteAjusteCero;
         Notas = notas ?? [];
         _nota = Notas.FirstOrDefault();
         _moneda = Monedas[0];
@@ -48,6 +51,8 @@ public sealed class OperacionVentaEditorViewModel : CrudEditorViewModelBase
     public bool EsLiquidacion => _operacion == OperacionVenta.Liquidacion;
     public bool EsAjuste => _operacion == OperacionVenta.AjusteCashea;
     public bool PideCuenta => !EsAjuste;
+    public string MontoEtiqueta => EsAjuste ? "Importe confirmado por Cashea (Bs)" : "Monto en la moneda de la operación";
+    public string MontoAyuda => _permiteAjusteCero ? "Use 0 si el portal confirma que el ajuste no afecta lo financiado." : string.Empty;
     public IReadOnlyList<Venta> Notas { get; }
     public Venta? Nota
     {
@@ -92,7 +97,9 @@ public sealed class OperacionVentaEditorViewModel : CrudEditorViewModelBase
 
     protected override bool Validar(out string? error)
     {
-        error = MontoValor <= 0m ? "Indique un monto mayor que cero."
+        error = _permiteAjusteCero && (!decimal.TryParse(Monto, out var monto) || !TesoreriaService.EsMonto(monto))
+                ? "Indique el monto confirmado por Cashea, con hasta dos decimales."
+            : !_permiteAjusteCero && MontoValor <= 0m ? "Indique un monto mayor que cero."
             : EsReembolso && Cuenta is null ? "Seleccione efectivo o una cuenta."
             : EsLiquidacion && (Cuenta is null || ComisionValor < 0m) ? "Indique la cuenta y una comisión válida."
             : EsAjuste && Nota is null ? "Seleccione la nota de crédito."

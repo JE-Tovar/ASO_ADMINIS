@@ -1,0 +1,66 @@
+<UserControl x:Class="ASO_ADMINIS.Desktop.Views.OrdenCasheaEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ASO_ADMINIS.Desktop.Controls">
+  <StackPanel>
+    <TextBlock Text="{Binding Cliente}" FontWeight="SemiBold" TextWrapping="Wrap" />
+    <WrapPanel Margin="0,4,0,12">
+      <controls:Dato Etiqueta="Caja" Valor="{Binding Caja}" Margin="0,0,16,0" />
+      <controls:Dato Etiqueta="Tasa" Valor="{Binding Tasa}" Margin="0,0,16,0" />
+      <controls:Dato Etiqueta="Total de la factura" Valor="{Binding TotalTexto}" />
+    </WrapPanel>
+    <TextBlock Text="{Binding AvisoEmisor}" TextWrapping="Wrap" Margin="0,0,0,8"
+               Foreground="{DynamicResource WarningTextBrush}"
+               Visibility="{Binding AvisoEmisor, Converter={StaticResource TextoAVis}}" />
+    <TextBlock Text="Registre la orden en el Portal de Aliados. El titular confirma la compra con el QR de esta caja. Escriba la inicial y compruebe el financiado calculado con el que muestra el portal."
+               TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource TextSecondaryBrush}" />
+    <controls:FormField Etiqueta="Número de orden Cashea">
+      <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="60"
+               Text="{Binding Numero, UpdateSourceTrigger=PropertyChanged}" />
+    </controls:FormField>
+    <UniformGrid Columns="2">
+      <controls:FormField Etiqueta="Inicial (Bs)" Margin="0,0,6,8">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Inicial, UpdateSourceTrigger=PropertyChanged}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Financiado (Bs)" Margin="6,0,0,8">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" IsReadOnly="True" Text="{Binding Financiado, Mode=OneWay}" />
+      </controls:FormField>
+    </UniformGrid>
+    <TextBlock Text="Pagos de la inicial" FontWeight="SemiBold" Margin="0,4,0,6" />
+    <ItemsControl ItemsSource="{Binding Pagos}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <StackPanel Margin="0,0,0,8">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="Quitar" Style="{StaticResource SecondaryButtonStyle}"
+                      Command="{Binding DataContext.QuitarPagoCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                      CommandParameter="{Binding}" />
+              <UniformGrid Columns="2">
+                <controls:FormField Etiqueta="Medio" Margin="0,0,6,0">
+                  <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding MetodosPago}"
+                            DisplayMemberPath="Texto" SelectedItem="{Binding MetodoSeleccionado}" />
+                </controls:FormField>
+                <controls:FormField Etiqueta="{Binding MonedaTexto}" Margin="6,0">
+                  <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Monto, UpdateSourceTrigger=PropertyChanged}" />
+                </controls:FormField>
+              </UniformGrid>
+            </DockPanel>
+            <Button Content="Cobrar el resto" Style="{StaticResource SecondaryButtonStyle}"
+                    HorizontalAlignment="Right" Margin="0,4,0,0"
+                    Command="{Binding DataContext.CobrarRestoCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                    CommandParameter="{Binding}" />
+            <controls:FormField Etiqueta="Referencia" Visibility="{Binding RequiereReferencia, Converter={StaticResource BoolToVis}}">
+              <TextBox Style="{StaticResource FormTextBoxStyle}" MaxLength="60"
+                       Text="{Binding Referencia, UpdateSourceTrigger=PropertyChanged}" />
+            </controls:FormField>
+          </StackPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <Button Content="Agregar pago" Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left"
+            Command="{Binding AgregarPagoCommand}" />
+    <TextBlock Text="{Binding CuadreTexto}" TextWrapping="Wrap" Margin="0,8,0,8" />
+    <TextBlock Text="Puedes cerrar esta ventana para completar la factura y retomar el pago después."
+               TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+  </StackPanel>
+</UserControl>

@@ -458,9 +458,10 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
         var cobros = new SqlCobroClienteDataSource();
         var movimientos = new SqlMovimientoCuentaPorCobrarDataSource();
         new SqlTasaCambioDataSource().Add(new TasaCambio { Fecha = DateTime.Today, Valor = 40m });
+        var tesoreria = ASO_ADMINIS.Desktop.Configuration.DataSourceFactory.CrearTesoreria(sesion);
         var servicioCobrar = new CuentasPorCobrarService(cuentas, cobros, movimientos, banco,
             cuentasBancarias, new SqlTurnoDataSource(), new SqlTasaCambioDataSource(),
-            new SqlOrganizacionDataSource(), sesion);
+            new SqlOrganizacionDataSource(), sesion, tesoreria: tesoreria);
         var ventas = new VentasService(new SqlVentaDataSource(), articulos, salidas, entradas,
             new InventarioService(articulos, entradas, salidas), sesion, new EmisorDePrueba(),
             organizacion: () => bd.Organizacion, turno: () => bd.Turno,
@@ -483,19 +484,42 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
             Nombre = $"Cobranza {Guid.NewGuid():N}"[..30], Moneda = "Bs", Activa = true,
             FechaApertura = DateTime.Today.AddDays(-1)
         });
-        var recibo = servicioCobrar.RegistrarCobro(cuenta, new CobroCliente
+        var editor = new ASO_ADMINIS.Desktop.ViewModels.CobroClienteEditorViewModel(cuenta, servicioCobrar)
         {
-            Fecha = DateTime.Today, Metodo = MetodoPago.Transferencia, MontoBs = 150m,
-            CuentaBancariaId = bancaria.Id
-        }, usuarioId: 1);
+            Monto = "150", Referencia = "TR-COBRO-001"
+        };
+        editor.MetodoSeleccionado = editor.Metodos.Single(m => m.Valor == MetodoPago.Transferencia);
+        bool? guardado = null;
+        editor.SolicitarCierre += (_, aceptado) => guardado = aceptado;
+        editor.GuardarCommand.Execute(null);
+        Assert.True(guardado == true, editor.ErrorValidacion);
+        var recibo = servicioCobrar.RegistrarCobro(cuenta, editor.ObtenerResultado(), usuarioId: 1);
 
         Assert.Equal(400m, cuenta.TotalFacturaBs);
         Assert.Equal(250m, cuentas.GetById(cuenta.Id)!.SaldoBs);
         Assert.Equal(10m, cuenta.SaldoUsdReferencia);
         Assert.Equal(recibo.Id, Assert.Single(cobros.GetByCuenta(cuenta.Id)).Id);
-        Assert.Equal(150m, Assert.Single(movimientosBanco.GetByOrigen(OrigenMovimiento.CobroCliente, recibo.Id)).Monto);
+        Assert.Null(recibo.CuentaBancariaId);
+        Assert.Empty(movimientosBanco.GetByCuenta(bancaria.Id));
         Assert.Equal([TipoMovimientoCuentaPorCobrar.Apertura, TipoMovimientoCuentaPorCobrar.Cobro],
             movimientos.GetByCuenta(cuenta.Id).Select(m => m.Tipo).ToArray());
+
+        var fondo = Assert.Single(tesoreria.FondosPendientes(),
+            f => f.Origen == OrigenFondos.ReciboCliente && f.OrigenId == recibo.Id);
+        Assert.Equal(TipoIngresoTesoreria.AbonoDirecto, fondo.Tipo);
+        Assert.Equal("TR-COBRO-001", fondo.Referencia);
+        Assert.Null(fondo.CuentaId);
+        var asiento = tesoreria.RegistrarIngreso(fondo.Tipo,
+            new AsientoBanco(bancaria.Id, fondo.Fecha, fondo.Referencia), 0m,
+            [new AplicacionIngresoTesoreria { Origen = fondo.Origen, OrigenId = fondo.OrigenId, Monto = fondo.Monto }]);
+        Assert.Equal(150m, asiento.Monto);
+        Assert.Equal(CategoriaMovimiento.CobroCliente, asiento.Categoria);
+        Assert.DoesNotContain(tesoreria.FondosPendientes(), f => f.Origen == fondo.Origen && f.OrigenId == fondo.OrigenId);
+        Assert.Throws<InvalidOperationException>(() => servicioCobrar.AnularCobro(recibo, "Prueba de anulación", 1));
+        banco.Anular(asiento, "Prueba de anulación");
+        servicioCobrar.AnularCobro(recibo, "Prueba de anulación", 1);
+        Assert.Equal(400m, cuentas.GetById(cuenta.Id)!.SaldoBs);
+        Assert.DoesNotContain(tesoreria.FondosPendientes(), f => f.Origen == fondo.Origen && f.OrigenId == fondo.OrigenId);
 
         using var db = new AsoAdminisDbContext();
         var indices = db.Database.SqlQueryRaw<IndiceUnico>(
@@ -626,7 +650,7 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
     }
 
     [FactSql]
-    public void Cashea_y_reembolso_guardan_sus_asientos_y_respetan_el_ambito()
+    public async Task Cashea_y_reembolso_guardan_sus_asientos_y_respetan_el_ambito()
     {
         var ventas = new SqlVentaDataSource();
         var movimientos = new SqlMovimientoBancoDataSource();
@@ -643,15 +667,82 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
         {
             Nombre = $"Cuenta Cashea {Guid.NewGuid():N}", FechaApertura = DateTime.Today, Moneda = "Bs"
         });
+        var ordenes = new SqlOrdenCasheaDataSource();
+        var emisor = new EmisorDePrueba();
+        var servicio = ServicioDeVentas(ordenesCashea: ordenes, emisor: emisor);
         var borrador = FacturaDe(articulo.Id);
-        borrador.Pagos[0].MontoBs = 100m;
-        borrador.Pagos.Add(new VentaPago { Metodo = MetodoPago.Cashea, MontoBs = 300m, Referencia = "FIN-01" });
-        var servicio = ServicioDeVentas();
-        var factura = servicio.EmitirFactura(borrador, 1);
+        borrador.Pagos[0].MontoBs = 75m;
+        borrador.Pagos.Add(new VentaPago { Metodo = MetodoPago.Debito, MontoBs = 30m });
+        var dialogo = new ConfirmacionCasheaDePrueba<ASO_ADMINIS.Desktop.ViewModels.ConfirmacionPagoCasheaViewModel>();
+        var editor = new ASO_ADMINIS.Desktop.ViewModels.OrdenCasheaEditorViewModel(borrador, servicio, dialogo)
+        {
+            Numero = "FIN-01", Inicial = "400"
+        };
+        editor.GuardarCommand.Execute(null);
+        Assert.Null(editor.Confirmada);
+        Assert.Equal("La inicial debe ser menor que el total de la factura.", editor.ErrorValidacion);
+        Assert.Equal(0, dialogo.Confirmaciones);
+        editor.Inicial = "100";
+        Assert.Equal(300m, decimal.Parse(editor.Financiado));
+        editor.GuardarCommand.Execute(null);
+        Assert.Equal(1, dialogo.Confirmaciones);
+        Assert.Null(editor.Confirmada);
+        Assert.Null(editor.ErrorValidacion);
+        Assert.DoesNotContain(ordenes.GetAll(), o => o.Numero == editor.Numero);
+        Assert.Equal("100", editor.Inicial);
+        Assert.Equal(75m, editor.Pagos[0].MontoValor);
+        dialogo.Aceptar = true;
+        editor.GuardarCommand.Execute(null);
+        Assert.Equal(2, dialogo.Confirmaciones);
+        Assert.NotNull(editor.Confirmada);
+        var orden = Assert.Single(ordenes.GetAll(), o => o.Numero == editor.Numero);
+        Assert.Equal(EstadoOrdenCashea.InicialConfirmada, orden.Estado);
+        Assert.Throws<InvalidOperationException>(() => servicio.ConfirmarOrdenCashea(editor.Confirmada!, 100m, 300m));
+
+        emisor.Fallo = new ASO_ADMINIS.Desktop.Services.Fiscal.EmisorFiscalException("Emisión rechazada");
+        Assert.Throws<InvalidOperationException>(() => servicio.EmitirOrdenCashea(orden.Numero, 1));
+        Assert.Equal(EstadoOrdenCashea.InicialConfirmada, ordenes.GetById(orden.Id)!.Estado);
+        emisor.Fallo = new ASO_ADMINIS.Desktop.Services.Fiscal.EmisionInciertaException("Respuesta incierta de prueba");
+        Assert.Throws<EmitidoSinGuardarException>(() => servicio.EmitirOrdenCashea(orden.Numero, 1));
+        Assert.Equal(EstadoOrdenCashea.EmisionPorRevisar, ordenes.GetById(orden.Id)!.Estado);
+        Assert.Throws<InvalidOperationException>(() => servicio.EmitirOrdenCashea(orden.Numero, 1));
+        servicio.RevisarEmisionCashea(orden.Id);
+        emisor.Fallo = null;
+
+        Venta? Emitir()
+        {
+            try { return ServicioDeVentas(ordenesCashea: ordenes, emisor: emisor).EmitirOrdenCashea(orden.Numero, 1); }
+            catch (InvalidOperationException) { return null; }
+        }
+        var resultados = await Task.WhenAll(Task.Run(Emitir), Task.Run(Emitir));
+        var factura = Assert.Single(resultados.OfType<Venta>());
+        Assert.Equal(1, emisor.Emisiones);
+        Assert.Equal(5m, factura.Vuelto);
+        var debito = Assert.Single(factura.Pagos, p => p.Metodo == MetodoPago.Debito);
+        var tesoreria = ASO_ADMINIS.Desktop.Configuration.DataSourceFactory.CrearTesoreria(sesion);
+        var fondo = Assert.Single(tesoreria.FondosPendientes(), f => f.Origen == OrigenFondos.PagoFactura && f.OrigenId == debito.Id);
+        Assert.Equal(orden.ConfirmadaEl, fondo.Fecha);
+        Assert.Equal(30m, fondo.Monto);
+        Assert.Equal(EstadoOrdenCashea.FacturaPorVincular, ordenes.GetById(orden.Id)!.Estado);
+        Assert.Equal(factura.Id, ordenes.GetById(orden.Id)!.FacturaId);
+        var dialogoVinculo = new ConfirmacionCasheaDePrueba<ASO_ADMINIS.Desktop.ViewModels.ConfirmacionVinculoCasheaViewModel>();
+        var editorVinculo = new ASO_ADMINIS.Desktop.ViewModels.OrdenesCasheaViewModel(servicio, 1, factura.Id, dialogoVinculo);
+        Assert.False(editorVinculo.PideConfirmacion);
+        editorVinculo.GuardarCommand.Execute(null);
+        Assert.Equal(1, dialogoVinculo.Confirmaciones);
+        Assert.Null(editorVinculo.ErrorValidacion);
+        Assert.Equal(EstadoOrdenCashea.FacturaPorVincular, ordenes.GetById(orden.Id)!.Estado);
+        dialogoVinculo.Aceptar = true;
+        editorVinculo.GuardarCommand.Execute(null);
+        Assert.Equal(2, dialogoVinculo.Confirmaciones);
+        Assert.Equal(EstadoOrdenCashea.Vinculada, ordenes.GetById(orden.Id)!.Estado);
         var nota = servicio.EmitirNotaCredito(factura, [(factura.Lineas[0], 1m)], "Devolución total", 1);
 
+        Assert.Equal(0m, operaciones.DisponibleReembolso(nota.Id));
         operaciones.RegistrarCashea(factura.Id, null, DateTime.Today, "LIQ-01", 100m, 5m, cuenta.Id);
-        operaciones.RegistrarCashea(factura.Id, nota.Id, DateTime.Today, "AJ-01", 300m, 0m, null);
+        operaciones.RegistrarCashea(factura.Id, nota.Id, DateTime.Today, "AJ-01", 275m, 0m, null);
+        Assert.Throws<InvalidOperationException>(() =>
+            operaciones.RegistrarCashea(factura.Id, nota.Id, DateTime.Today, "AJ-02", 25m, 0m, null));
         operaciones.RegistrarReembolso(nota.Id, DateTime.Today, MonedaGasto.Bs, 100m, cuenta.Id, "DEV-01", "Devolución");
 
         var liquidacion = operaciones.MovimientosCashea(factura.Id).Single(m => m.NotaCreditoId is null);
@@ -675,6 +766,7 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
             Assert.Null(ventas.GetById(factura.Id));
             Assert.Null(reembolsos.GetById(reembolso.Id));
             Assert.Null(cashea.GetById(liquidacion.Id));
+            Assert.Null(ordenes.GetById(orden.Id));
         }
         finally
         {
@@ -930,7 +1022,154 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
 
     // ---------------------------------------------------------------- Apoyo
 
-    private VentasService ServicioDeVentas(Caja? caja = null, Turno? turno = null)
+    [FactSql]
+    public async Task Jornada_bloquea_el_dia_siguiente_y_recupera_un_Z_sin_repetirlo()
+    {
+        var caja = new SqlCajaDataSource().Add(new Caja { Codigo = "JOR-Z" });
+        var usuario = new SesionTotal { CajaActual = caja };
+        var fuenteTurnos = new SqlTurnoDataSource();
+        var fuenteJornadas = new SqlJornadaCajaDataSource();
+        var fuenteVentas = new SqlVentaDataSource();
+        var fuenteZ = new SqlCierreZDataSource();
+        var ahora = DateTime.Today.AddDays(-1).AddHours(16);
+        var calendario = new JornadasCaja(fuenteJornadas, fuenteTurnos, () => ahora);
+        var turnos = new TurnosService(fuenteTurnos, fuenteVentas, usuario, jornadas: calendario);
+        var emisor = new EmisorJornadaPrueba(() => ahora);
+        var fiscal = new CierreService(fuenteVentas, fuenteZ, emisor, usuario);
+        var cierre = new CierreJornadaService(calendario, turnos, fiscal, usuario);
+
+        var primerTurno = turnos.Abrir(25m, 0m);
+        turnos.Cerrar(primerTurno, 25m, 0m, string.Empty);
+        Assert.Equal(0, emisor.EmisionesZ);
+        var ultimoTurno = turnos.Abrir(30m, 0m);
+        var dia = ahora.Date;
+        var facturaDelTurno = fuenteVentas.Add(new Venta
+        {
+            Numero = "VTA-JORNADA-Z", NumeroFiscal = "JOR-000001", NumeroControl = "JOR-01",
+            Fecha = ahora, CajaId = caja.Id, CajaCodigo = caja.Codigo, TurnoId = ultimoTurno.Id,
+            SerialEmisor = "SIM-JOR", Total = 50m
+        });
+        ahora = ahora.AddDays(1);
+        Assert.Throws<InvalidOperationException>(() => turnos.Abrir(0m, 0m));
+        Assert.Contains("cierre pendiente", calendario.Impedimento(caja));
+        var articulos = new SqlArticuloDataSource();
+        var entradas = new SqlEntradaInventarioDataSource();
+        var salidas = new SqlSalidaInventarioDataSource();
+        var ventas = new VentasService(fuenteVentas, articulos, salidas, entradas,
+            new InventarioService(articulos, entradas, salidas), usuario, emisor,
+            turno: turnos.TurnoParaFacturar, jornadas: calendario);
+        Assert.False(ventas.PuedeFacturar(out var impedimentoVentas));
+        Assert.Contains("cierre pendiente", impedimentoVentas);
+
+        usuario.Negados.Add(Permisos.Ventas.CierreZ);
+        Assert.Throws<InvalidOperationException>(() => cierre.Cerrar(dia, ultimoTurno, 0, 0, "Sin efectivo verificable", true));
+        Assert.True(fuenteTurnos.GetById(ultimoTurno.Id)!.EstaAbierto);
+        usuario.Negados.Remove(Permisos.Ventas.CierreZ);
+
+        emisor.Fallo = new ASO_ADMINIS.Desktop.Services.Fiscal.EmisorFiscalException("Emisión rechazada");
+        Assert.Throws<InvalidOperationException>(() => cierre.Cerrar(dia, ultimoTurno, 0, 0, "No fue posible verificar el efectivo", true));
+        var arqueo = fuenteTurnos.GetById(ultimoTurno.Id)!;
+        Assert.False(arqueo.EstaAbierto);
+        Assert.True(arqueo.SinArqueo);
+        Assert.False(arqueo.Cuadra);
+        var bitacora = new SqlBitacoraDataSource().Consultar(ahora.Date, ahora.Date, ultimoTurno.Id.ToString(), nameof(Turno), 20);
+        Assert.Contains(bitacora, r => Auditoria.Leer(r.Detalle).Any(c => c.Campo == nameof(Turno.SinArqueo) && c.Despues == "Sí"));
+        var pendiente = Assert.IsType<JornadaCaja>(cierre.Actual);
+        Assert.Equal(EstadoJornadaCaja.ZPendiente, pendiente.Estado);
+        var tesoreria = ASO_ADMINIS.Desktop.Configuration.DataSourceFactory.CrearTesoreria(usuario);
+        Assert.DoesNotContain(tesoreria.Entregas(), e => e.TurnoId == ultimoTurno.Id);
+
+        emisor.Fallo = new ASO_ADMINIS.Desktop.Services.Fiscal.EmisionInciertaException("Respuesta perdida");
+        Assert.Throws<InvalidOperationException>(() => cierre.CompletarZ(pendiente.Id));
+        var recuperado = new CierreJornadaService(new JornadasCaja(fuenteJornadas, fuenteTurnos, () => ahora), turnos, fiscal, usuario);
+        Assert.Equal(EstadoJornadaCaja.ZPorVerificar, recuperado.Actual!.Estado);
+        Assert.Throws<InvalidOperationException>(() => recuperado.CompletarZ(pendiente.Id));
+        Assert.Equal(1, emisor.EmisionesZ);
+
+        bool Revisar()
+        {
+            try { recuperado.Revisar(pendiente.Id, "Reporte cotejado en la máquina", emisor.UltimoZ); return true; }
+            catch (InvalidOperationException) { return false; }
+        }
+        var resultados = await Task.WhenAll(Task.Run(Revisar), Task.Run(Revisar));
+        Assert.Single(resultados, r => r);
+        Assert.Equal(EstadoJornadaCaja.Cerrada, fuenteJornadas.GetById(pendiente.Id)!.Estado);
+        var z = Assert.Single(fuenteZ.GetAll(), z => z.CajaCodigo == caja.Codigo);
+        Assert.Equal(ahora, z.Fecha);
+        Assert.True(z.Cuadra);
+        Assert.Equal(z.NumeroZ, fuenteVentas.GetById(facturaDelTurno.Id)!.NumeroZ);
+        Assert.Null(calendario.Impedimento(caja));
+        Assert.True(turnos.Abrir(0m, 0m).EstaAbierto);
+    }
+
+    [FactSql]
+    public void Jornada_digital_cierra_una_sola_vez_sin_Z()
+    {
+        var caja = new SqlCajaDataSource().Add(new Caja { Codigo = "JOR-DIG" });
+        var sesion = new SesionTotal { CajaActual = caja };
+        sesion.Negados.Add(Permisos.Ventas.CierreZ);
+        var ahora = DateTime.Today.AddHours(17);
+        var fuenteTurnos = new SqlTurnoDataSource();
+        var ventas = new SqlVentaDataSource();
+        var calendario = new JornadasCaja(new SqlJornadaCajaDataSource(), fuenteTurnos, () => ahora);
+        var turnos = new TurnosService(fuenteTurnos, ventas, sesion, jornadas: calendario);
+        var emisor = new EmisorJornadaPrueba(() => ahora, tieneZ: false);
+        var cierre = new CierreJornadaService(calendario, turnos, new CierreService(ventas, new SqlCierreZDataSource(), emisor, sesion), sesion);
+        var turno = turnos.Abrir(150m, 0m);
+
+        Assert.Null(cierre.Cerrar(ahora.Date, turno, 150m, 0m, string.Empty));
+        Assert.True(fuenteTurnos.GetById(turno.Id)!.Cuadra);
+        Assert.Equal(EstadoJornadaCaja.Cerrada, cierre.Actual!.Estado);
+        Assert.Equal(0, emisor.EmisionesZ);
+        Assert.Throws<InvalidOperationException>(() => turnos.Abrir(50m, 0m));
+    }
+
+    private sealed class EmisorJornadaPrueba(Func<DateTime> ahora, bool tieneZ = true) : ASO_ADMINIS.Desktop.Services.Fiscal.IEmisorFiscal
+    {
+        public string Nombre => "Emisor jornada de prueba";
+        public bool TieneReportesXZ => tieneZ;
+        public bool EsFiscal => false;
+        public Exception? Fallo { get; set; }
+        public int EmisionesZ { get; private set; }
+        public ASO_ADMINIS.Desktop.Services.Fiscal.ResumenFiscal? UltimoZ { get; private set; }
+        public ASO_ADMINIS.Desktop.Services.Fiscal.EstadoEmisor ProbarConexion() => new(true, "Disponible", "SIM-JOR");
+        public ASO_ADMINIS.Desktop.Services.Fiscal.ResultadoFiscal Emitir(Venta documento, Organizacion emisor) =>
+            throw new NotSupportedException();
+        public void TransmitirContingencia(Venta documento, Organizacion emisor) => throw new NotSupportedException();
+        public ASO_ADMINIS.Desktop.Services.Fiscal.ResumenFiscal ReporteX(string caja) =>
+            new(0, ahora(), 1, 50, 0, 0, 0, 0, 0, 0, 0, 50);
+        public ASO_ADMINIS.Desktop.Services.Fiscal.ResumenFiscal ReporteZ(string caja)
+        {
+            if (Fallo is ASO_ADMINIS.Desktop.Services.Fiscal.EmisorFiscalException rechazado)
+                throw rechazado;
+            UltimoZ = ReporteX(caja) with { NumeroZ = ++EmisionesZ };
+            if (Fallo is { } incierto)
+                throw incierto;
+            return UltimoZ;
+        }
+    }
+
+    private sealed class ConfirmacionCasheaDePrueba<T> : IServicioDialogo
+        where T : ASO_ADMINIS.Desktop.ViewModels.CrudEditorViewModelBase
+    {
+        public bool Aceptar { get; set; }
+        public int Confirmaciones { get; private set; }
+
+        public bool MostrarEditor(ASO_ADMINIS.Desktop.ViewModels.CrudEditorViewModelBase editor)
+        {
+            Assert.IsType<T>(editor);
+            Assert.Equal("Aceptar", editor.TextoAccion);
+            Assert.True(editor.MuestraCancelar);
+            Confirmaciones++;
+            return Aceptar;
+        }
+
+        public bool Confirmar(string titulo, string mensaje) => throw new NotSupportedException();
+        public void Informar(string titulo, string mensaje) => throw new NotSupportedException();
+    }
+
+    private VentasService ServicioDeVentas(Caja? caja = null, Turno? turno = null,
+        SqlOrdenCasheaDataSource? ordenesCashea = null, EmisorDePrueba? emisor = null)
     {
         var articulos = new SqlArticuloDataSource();
         var salidas = new SqlSalidaInventarioDataSource();
@@ -939,9 +1178,9 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
 
         return new VentasService(new SqlVentaDataSource(), articulos, salidas, entradas,
                                  new InventarioService(articulos, entradas, salidas),
-                                 sesion, new EmisorDePrueba(),
+                                 sesion, emisor ?? new EmisorDePrueba(),
                                  organizacion: () => bd.Organizacion,
-                                 turno: () => turno ?? bd.Turno);
+                                 turno: () => turno ?? bd.Turno, ordenesCashea: ordenesCashea);
     }
 
     private static Venta FacturaDe(int articuloId) => new()

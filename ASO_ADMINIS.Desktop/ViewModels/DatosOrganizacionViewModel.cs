@@ -65,7 +65,7 @@ public sealed class DatosOrganizacionViewModel : ViewModelBase
     {
         if (!PuedeConfigurarClaveVentas || Ambito.Actual is not { } actual)
             throw new InvalidOperationException("Solo un administrador puede configurar la clave maestra de ventas.");
-        if (PoliticaSeguridad.ErrorPassword(clave) is { } error)
+        if (PoliticaSeguridad.ErrorClaveVentas(clave) is { } error)
             throw new InvalidOperationException(error);
         if (clave != confirmacion)
             throw new InvalidOperationException("Las claves no coinciden.");

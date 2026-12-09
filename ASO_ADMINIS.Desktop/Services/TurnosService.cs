@@ -21,7 +21,8 @@ namespace ASO_ADMINIS.Desktop.Services;
 /// </summary>
 public sealed class TurnosService(ITurnoDataSource turnos, IVentaDataSource ventas, ISesionActual sesion,
                                   ICobroClienteDataSource? cobros = null,
-                                  ICrudDataSource<ReembolsoVenta, int>? reembolsos = null)
+                                  ICrudDataSource<ReembolsoVenta, int>? reembolsos = null,
+                                  JornadasCaja? jornadas = null)
 {
     /// <summary>El turno abierto de la caja de la sesión, sea de quien sea.</summary>
     public Turno? TurnoAbierto() =>
@@ -47,7 +48,10 @@ public sealed class TurnosService(ITurnoDataSource turnos, IVentaDataSource vent
         return [.. todos.OrderByDescending(t => t.Apertura)];
     }
 
-    public Turno Abrir(decimal fondoBs, decimal fondoDivisa)
+    public Turno Abrir(decimal fondoBs, decimal fondoDivisa) =>
+        UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () => AbrirBajoCandado(fondoBs, fondoDivisa));
+
+    private Turno AbrirBajoCandado(decimal fondoBs, decimal fondoDivisa)
     {
         if (!sesion.Puede(Permisos.Turnos.Abrir))
             throw new InvalidOperationException("No tienes permiso para abrir turnos de caja.");
@@ -56,6 +60,9 @@ public sealed class TurnosService(ITurnoDataSource turnos, IVentaDataSource vent
             ?? throw new InvalidOperationException("Tu usuario no tiene caja asignada. Pídela al administrador en Administración · Usuarios.");
         var usuario = sesion.UsuarioActual
             ?? throw new InvalidOperationException("No hay sesión iniciada.");
+
+        if (jornadas?.Impedimento(caja) is { } impedimento)
+            throw new InvalidOperationException(impedimento);
 
         if (fondoBs < 0 || fondoDivisa < 0)
             throw new InvalidOperationException("El fondo no puede ser negativo.");
@@ -70,13 +77,14 @@ public sealed class TurnosService(ITurnoDataSource turnos, IVentaDataSource vent
             UsuarioId = usuario.Id,
             UsuarioNombre = usuario.NombreCompleto,
             Estado = EstadoTurno.Abierto,
-            Apertura = DateTime.Now,
+            Apertura = jornadas?.Ahora ?? DateTime.Now,
             FondoBs = fondoBs,
             FondoDivisa = fondoDivisa
         };
 
         try
         {
+            jornadas?.RegistrarDia(caja.Id, nuevo.Apertura);
             return turnos.Add(nuevo);
         }
         catch (Exception) when (turnos.AbiertoDe(caja.Id) is { } rival)
@@ -113,16 +121,13 @@ public sealed class TurnosService(ITurnoDataSource turnos, IVentaDataSource vent
         UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos,
             () => CerrarBajoCandado(turno, contadoBs, contadoDivisa, observaciones));
 
-    private Turno CerrarBajoCandado(Turno turno, decimal contadoBs, decimal contadoDivisa, string observaciones)
+    internal Turno CerrarSinArqueo(Turno turno, string motivo) =>
+        UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () => CerrarBajoCandado(turno, 0m, 0m, motivo, sinArqueo: true));
+
+    private Turno CerrarBajoCandado(Turno turno, decimal contadoBs, decimal contadoDivisa, string observaciones, bool sinArqueo = false)
     {
         var usuario = sesion.UsuarioActual
             ?? throw new InvalidOperationException("No hay sesión iniciada.");
-
-        var propio = turno.UsuarioId == usuario.Id;
-        if (propio ? !sesion.Puede(Permisos.Turnos.Cerrar) : !sesion.Puede(Permisos.Turnos.CerrarAjeno))
-            throw new InvalidOperationException(propio
-                ? "No tienes permiso para cerrar turnos de caja."
-                : $"El turno es de {turno.UsuarioNombre}. Solo un supervisor o un administrador puede cerrar el turno de otro cajero.");
 
         // Se relee: el turno de la pantalla puede estar viejo (lo cerró otra PC).
         var actual = turnos.GetById(turno.Id)
@@ -130,13 +135,27 @@ public sealed class TurnosService(ITurnoDataSource turnos, IVentaDataSource vent
         if (!actual.EstaAbierto)
             throw new InvalidOperationException($"El turno de {actual.UsuarioNombre} en {actual.CajaCodigo} ya estaba cerrado.");
 
+        var propio = actual.UsuarioId == usuario.Id;
+        var ahora = jornadas?.Ahora ?? DateTime.Now;
+        if (sinArqueo)
+        {
+            if (!sesion.Puede(Permisos.Turnos.CerrarAjeno) || actual.Apertura.Date >= ahora.Date ||
+                string.IsNullOrWhiteSpace(observaciones) || observaciones.Trim().Length > 500)
+                throw new InvalidOperationException("Cerrar sin arqueo requiere un turno de un día anterior, permiso de supervisión y un motivo.");
+        }
+        else if (propio ? !sesion.Puede(Permisos.Turnos.Cerrar) : !sesion.Puede(Permisos.Turnos.CerrarAjeno))
+            throw new InvalidOperationException(propio
+                ? "No tienes permiso para cerrar turnos de caja."
+                : $"El turno es de {actual.UsuarioNombre}. Solo un supervisor o un administrador puede cerrar el turno de otro cajero.");
+
         if (contadoBs < 0 || contadoDivisa < 0)
             throw new InvalidOperationException("Lo contado no puede ser negativo.");
 
         var (esperadoBs, esperadoDivisa) = Esperado(actual);
 
         actual.Estado = EstadoTurno.Cerrado;
-        actual.Cierre = DateTime.Now;
+        actual.Cierre = ahora;
+        actual.SinArqueo = sinArqueo;
         actual.EsperadoBs = esperadoBs;
         actual.EsperadoDivisa = esperadoDivisa;
         actual.ContadoBs = contadoBs;
@@ -145,6 +164,7 @@ public sealed class TurnosService(ITurnoDataSource turnos, IVentaDataSource vent
         actual.CerradoPorNombre = usuario.NombreCompleto;
         actual.Observaciones = (observaciones ?? string.Empty).Trim();
 
+        jornadas?.RegistrarDia(actual.CajaId, actual.Apertura);
         turnos.Update(actual);
         return actual;
     }
