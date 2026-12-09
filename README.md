@@ -81,7 +81,7 @@ ASO_ADMINIS/
 | Módulo | Submódulos |
 |---|---|
 | Ventas | Registro de ventas (factura, nota de crédito y débito, contingencia y crédito) · Servicios · Clientes · Cierre del día (X/Z) |
-| Finanzas | Cuentas por Pagar · Cuentas por Cobrar · Gastos varios · Gastos fijos · Cashea · Banco · Proveedores |
+| Finanzas | Cuentas por Pagar · Cuentas por Cobrar · Gastos (secciones: gastos varios y gastos fijos) · Cashea · Banco · Proveedores |
 | Inventario | Almacén · Entradas · Salidas |
 | Reportes | Ventas · Libro de gastos · Libro de ventas |
 

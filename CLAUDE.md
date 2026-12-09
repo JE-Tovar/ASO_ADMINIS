@@ -83,7 +83,8 @@ Server Express): `INSTALACION.md`.
 ## Estructura de módulos
 
 Hoy hay **cuatro módulos de negocio**: **Ventas** (Registro de ventas, Servicios, Clientes y
-Cierre del día), **Finanzas** (Cuentas por Pagar, Cuentas por Cobrar, Gastos varios, Banco y Proveedores), **Inventario** (Almacén, Entradas y
+Cierre del día), **Finanzas** (Cuentas por Pagar, Cuentas por Cobrar, Gastos —con secciones de
+gastos varios y gastos fijos—, Banco y Proveedores), **Inventario** (Almacén, Entradas y
 Salidas) y **Reportes** (Ventas, Gastos y Libro de ventas, de solo lectura), más **cuatro módulos fijados** sin
 submódulos: **Inicio**, **Peticiones** (bandeja de solicitudes de cambio), **Administración**
 (usuarios con sus permisos, y los datos de la propia organización) y **Configuración**

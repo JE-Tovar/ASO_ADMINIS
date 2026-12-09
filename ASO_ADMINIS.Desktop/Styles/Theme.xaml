@@ -915,6 +915,18 @@
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
 
+  <!-- Selector de seccion dentro de una pantalla (p. ej. Gastos varios / Gastos fijos en
+       Finanzas · Gastos). Es el conmutador principal de la pantalla, no un filtro mas: por eso
+       va mas grande y en negrita que FiltroDropdownStyle, para que se note que ahi se cambia
+       de seccion. -->
+  <Style x:Key="SelectorSeccionStyle" TargetType="{x:Type controls:FiltroDropdown}"
+         BasedOn="{StaticResource FiltroDropdownStyle}">
+    <Setter Property="FontSize" Value="{StaticResource FsSubtitle}" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Padding" Value="14,8" />
+    <Setter Property="MinWidth" Value="180" />
+  </Style>
+
   <!-- Interruptor de un ajuste. Una casilla de verificacion dice "esto forma parte de lo que voy a
        guardar"; un interruptor dice "esto ya esta puesto". En Configuracion los ajustes se aplican
        al instante, asi que es lo segundo. -->

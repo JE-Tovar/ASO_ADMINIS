@@ -38,6 +38,13 @@
           </Grid.ColumnDefinitions>
 
           <WrapPanel Grid.Row="0" Grid.Column="0" VerticalAlignment="Center">
+            <controls:FiltroDropdown Style="{StaticResource SelectorSeccionStyle}" SelectedIndex="0"
+                                     Margin="0,0,16,0" VerticalAlignment="Center"
+                                     Command="{Binding CambiarSeccionCommand}">
+              <ComboBoxItem Content="Gastos varios" />
+              <ComboBoxItem Content="Gastos fijos" />
+            </controls:FiltroDropdown>
+
             <controls:SearchBox Width="280" Margin="0,0,12,0" VerticalAlignment="Center"
                                 Texto="{Binding TextoBusqueda, Mode=TwoWay}" />
 
@@ -102,7 +109,7 @@
           </DataGrid>
 
           <controls:EmptyState Icono="{x:Static controls:Iconos.Finanzas}"
-                               Titulo="No hay gastos varios registrados"
+                               Titulo="No hay gastos registrados"
                                Detalle="Registra aquí lo que la empresa paga y no es una factura de proveedor: luz, alquiler, fletes, limpieza…"
                                Visibility="{Binding HasItems, ElementName=TablaGastosVarios, Converter={StaticResource SinItemsAVis}}" />
         </Grid>

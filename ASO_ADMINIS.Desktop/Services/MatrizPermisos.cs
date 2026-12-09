@@ -146,8 +146,7 @@ public static class MatrizPermisos
             Permisos.Finanzas.Pagar,
             Permisos.Finanzas.Anular,
 
-            Permisos.Ver("Finanzas.GastosVarios"),
-            Permisos.Ver("Finanzas.GastosFijos"),
+            Permisos.Ver("Finanzas.Gastos"),
             Permisos.GastosVarios.Crear,
 
             Permisos.Banco.Crear,

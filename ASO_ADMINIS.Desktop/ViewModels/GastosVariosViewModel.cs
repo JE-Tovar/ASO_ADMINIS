@@ -8,8 +8,9 @@ using ASO_ADMINIS.Desktop.Services;
 namespace ASO_ADMINIS.Desktop.ViewModels;
 
 /// <summary>
-/// Finanzas · Gastos varios: el historial de pagos que no son a proveedores (luz, alquiler,
-/// fletes…) y el registro de uno nuevo.
+/// Finanzas · Gastos: el historial de pagos que no son a proveedores, dividido en dos
+/// secciones — "Gastos varios" (luz, alquiler, fletes…) y "Gastos fijos" (conceptos
+/// recurrentes)— que se alternan desde la propia pantalla.
 ///
 /// Misma forma que Salidas: las filas son documentos de dinero, así que no se editan ni se
 /// borran, se anulan — y anular uno anula también su asiento de Banco.
@@ -17,6 +18,8 @@ namespace ASO_ADMINIS.Desktop.ViewModels;
 public sealed class GastosVariosViewModel : PantallaCrudViewModel<GastoVario, int>
 {
     private const string FiltroTodos = "Todos";
+    private const string SeccionVarios = "Gastos varios";
+    private const string SeccionFijos = "Gastos fijos";
 
     private readonly IServicioDialogo _dialogos;
     private readonly ISesionActual _sesionActual;
@@ -49,6 +52,7 @@ public sealed class GastosVariosViewModel : PantallaCrudViewModel<GastoVario, in
             () => EsGastoFijo && sesion.Puede(Permisos.GastosVarios.GestionarConceptos));
         CargarConceptosHistorial();
 
+        CambiarSeccionCommand = new RelayCommand<string>(CambiarSeccion);
         CambiarFiltroCommand = new RelayCommand<string>(filtro =>
         {
             _filtro = filtro ?? FiltroTodos;
@@ -63,9 +67,28 @@ public sealed class GastosVariosViewModel : PantallaCrudViewModel<GastoVario, in
     }
 
     public ICommand CambiarFiltroCommand { get; }
+    public ICommand CambiarSeccionCommand { get; }
     public ICommand AnularCommand { get; }
     public ICommand GestionarConceptosCommand { get; }
-    public bool EsGastoFijo => Submodulo?.Clave == "Finanzas.GastosFijos";
+
+    /// <summary>La sección activa de la pantalla: false = gastos varios, true = gastos fijos.</summary>
+    private bool _esGastoFijo;
+    public bool EsGastoFijo
+    {
+        get => _esGastoFijo;
+        private set
+        {
+            if (!SetProperty(ref _esGastoFijo, value))
+                return;
+            ConceptoHistorialId = 0;
+            CargarConceptosHistorial();
+            ItemsView.Refresh();
+            OnPropertyChanged(nameof(Resumen));
+            // Anular y Gestionar conceptos dependen de la sección: que se reevalúen sus botones.
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
     public IReadOnlyList<ConceptoGastoFijo> ConceptosHistorial { get; private set; } = [];
 
     private int _conceptoHistorialId;
@@ -75,11 +98,19 @@ public sealed class GastosVariosViewModel : PantallaCrudViewModel<GastoVario, in
         set { if (SetProperty(ref _conceptoHistorialId, value)) ItemsView.Refresh(); }
     }
 
+    private void CambiarSeccion(string? seccion)
+    {
+        if (seccion == SeccionFijos)
+            EsGastoFijo = true;
+        else if (seccion == SeccionVarios)
+            EsGastoFijo = false;
+    }
+
     private void CargarConceptosHistorial()
     {
-        if (!EsGastoFijo)
-            return;
-        ConceptosHistorial = [new ConceptoGastoFijo { Nombre = "Todos los conceptos" }, .. _servicio.Conceptos()];
+        ConceptosHistorial = EsGastoFijo
+            ? [new ConceptoGastoFijo { Nombre = "Todos los conceptos" }, .. _servicio.Conceptos()]
+            : [];
         OnPropertyChanged(nameof(ConceptosHistorial));
         OnPropertyChanged(nameof(ConceptoHistorialId));
     }
