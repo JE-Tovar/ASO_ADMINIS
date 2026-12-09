@@ -31,6 +31,7 @@ public sealed partial class VentasService
             var venta = PrepararNueva(borrador, borrador.Tipo, usuarioId);
             FijarDesdeCatalogo(venta);
             Preparar(venta);
+            ExigirImportesRecetasConfirmados(borrador, venta);
             VerificarImportesCashea(venta, inicial, financiado);
             if (!Validar(venta, out error))
                 throw new InvalidOperationException(error);

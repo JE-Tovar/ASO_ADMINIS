@@ -202,7 +202,8 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
     /// </summary>
     protected override CrudEditorViewModelBase<Venta> CrearEditor(Venta item) =>
         new VentaEditorViewModel(item, _inventario.ParaVender(), _servicioClientes,
-                                 _servicio, _tasaCambio.Actual()?.Valor, FormatoEtiqueta.Vigente(), _dialogos);
+                                 _servicio, _tasaCambio.Actual()?.Valor, FormatoEtiqueta.Vigente(), _dialogos,
+                                 () => DataSourceFactory.CrearRecetas(_sesionActual).Listar(soloActivas: true));
 
     protected override void Agregar()
     {
@@ -219,9 +220,15 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
         var nuevo = CrearNuevo();
         nuevo.Tipo = seleccion.Tipo;
         var editor = (VentaEditorViewModel)CrearEditor(nuevo);
-        if (!_dialogos.MostrarEditor(editor))
-            return;
+        while (_dialogos.MostrarEditor(editor))
+        {
+            if (RegistrarDesdeEditor(editor))
+                break;
+        }
+    }
 
+    private bool RegistrarDesdeEditor(VentaEditorViewModel editor)
+    {
         var borrador = editor.ObtenerResultado();
         var usuario = _sesionActual.UsuarioActual?.Id ?? 0;
         var esCashea = borrador.Pagos.Any(p => p.Metodo == MetodoPago.Cashea);
@@ -236,6 +243,12 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
             Recargar();
             if (esCashea)
                 facturaCashea = emitida.Id;
+        }
+        catch (PrecioRecetaCambioException ex) when (!esCashea)
+        {
+            editor.RefrescarArticulosRecetas();
+            _dialogos.Informar("Revise el nuevo total de la receta", ex.Message);
+            return false;
         }
         catch (InvalidOperationException ex) when (!esCashea && !borrador.EsOrdenEntrega && ex.InnerException is EmisorFiscalException
                                                    && _sesionActual.Puede(Permisos.Ventas.Contingencia))
@@ -257,6 +270,7 @@ public sealed class VentasViewModel : PantallaCrudViewModel<Venta, int>
         }
         if (facturaCashea is { } facturaId)
             MostrarOrdenesCashea(facturaId);
+        return true;
     }
 
     private void OfrecerContingencia(Venta borrador, string error)

@@ -156,6 +156,9 @@ public static class DataSourceFactory
     public static IArticuloDataSource CrearArticulos() =>
         _articulos ??= new SqlArticuloDataSource();
 
+    public static RecetasVentaService CrearRecetas(ISesionActual sesion) =>
+        new(new SqlRecetaVentaDataSource(), CrearArticulos(), sesion);
+
     public static IEntradaInventarioDataSource CrearEntradasInventario() =>
         _entradasInventario ??= new SqlEntradaInventarioDataSource();
 

@@ -32,6 +32,20 @@ public class ClientesServiceTests
         Assert.Equal("maria@correo.com", factura.ClienteCorreo);
     }
 
+    [Theory]
+    [InlineData("pas:00Ab123", "PAS-00AB123")]
+    [InlineData("c012345678", "C-01234567-8")]
+    public void Factura_conserva_la_identificacion_y_vincula_el_cliente(string entrada, string canonica)
+    {
+        var escena = Escenario.Montar(new VentasEnMemoria());
+        var factura = escena.Ventas.EmitirFactura(FacturaA(entrada, "Cliente de prueba"), usuarioId: 1);
+        var cliente = Assert.Single(escena.ClientesFuente.GetAll());
+        Assert.Equal(canonica, factura.ClienteRif);
+        Assert.Equal(canonica, cliente.Rif);
+        Assert.Equal(cliente.Id, factura.ClienteId);
+        Assert.True(ClientesService.MismaIdentificacion(cliente.Rif, entrada));
+    }
+
     [Fact]
     public void Un_cliente_existente_escrito_en_otro_formato_no_se_duplica_y_se_actualiza()
     {
@@ -70,7 +84,7 @@ public class ClientesServiceTests
     }
 
     [Theory]
-    [InlineData("", "María Pérez", "Caracas", "RIF o la cédula")]
+    [InlineData("", "María Pérez", "Caracas", "RIF, la cédula o el pasaporte")]
     [InlineData("V-12345678", "", "Caracas", "nombre")]
     [InlineData("V-12345678", "María Pérez", "", "dirección")]
     public void Sin_datos_del_cliente_no_se_emite(string rif, string nombre, string direccion, string falta)

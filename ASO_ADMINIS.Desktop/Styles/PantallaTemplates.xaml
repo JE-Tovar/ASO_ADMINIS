@@ -95,6 +95,29 @@
     <views:ServiciosView />
   </DataTemplate>
 
+  <DataTemplate DataType="{x:Type vm:RecetasVentaViewModel}">
+    <Grid Style="{StaticResource PantallaPlenaStyle}">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+      <controls:PageHeader Titulo="{Binding Submodulo.Nombre}" Descripcion="{Binding Submodulo.Descripcion}" />
+      <WrapPanel Grid.Row="1" Margin="0,12,0,8">
+        <Button Content="Nueva receta" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding NuevaCommand}" />
+        <Button Content="Editar receta" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding EditarCommand}" Margin="8,0,0,0" />
+      </WrapPanel>
+      <DataGrid Grid.Row="2" Style="{StaticResource DataGridStyle}" ItemsSource="{Binding Recetas}"
+                SelectedItem="{Binding Seleccionada}" controls:DobleClicFila.Comando="{Binding EditarCommand}">
+        <DataGrid.Columns>
+          <controls:ColumnaTexto Header="Receta" Binding="{Binding Nombre}" Width="3*" />
+          <controls:ColumnaNumero Header="Materiales" Binding="{Binding Materiales.Count}" Width="*" />
+          <controls:ColumnaTexto Header="Estado" Binding="{Binding EstadoTexto}" Width="*" />
+        </DataGrid.Columns>
+      </DataGrid>
+    </Grid>
+  </DataTemplate>
+
   <DataTemplate DataType="{x:Type vm:ClientesViewModel}">
     <views:ClientesView />
   </DataTemplate>

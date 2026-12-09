@@ -52,7 +52,7 @@
                   ItemsSource="{Binding ItemsView}"
                   SelectedItem="{Binding SelectedItem}">
           <DataGrid.Columns>
-            <controls:ColumnaTexto Header="RIF / C.I." Binding="{Binding Rif}" Width="14*" MinWidth="110" />
+            <controls:ColumnaTexto Header="Identificación" Binding="{Binding Rif}" Width="14*" MinWidth="110" />
             <controls:ColumnaTexto Header="Cliente" Binding="{Binding Nombre}" Width="24*" MinWidth="140" />
             <controls:ColumnaTexto Header="Dirección fiscal" Binding="{Binding DireccionFiscal}" Width="26*" MinWidth="140" />
             <controls:ColumnaTexto Header="Teléfono" Binding="{Binding Telefono}" Width="12*" MinWidth="100" />

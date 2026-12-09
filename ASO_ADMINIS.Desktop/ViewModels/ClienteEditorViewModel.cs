@@ -47,9 +47,9 @@ public sealed class ClienteEditorViewModel : CrudEditorViewModelBase<Cliente>
 
     /// <summary>Retroalimentación en vivo: cómo quedará normalizado, o qué está mal.</summary>
     public string RifAyuda => string.IsNullOrWhiteSpace(Rif)
-        ? "RIF (J-12345678-9) o cédula (V-12345678)."
-        : Services.Rif.Error(Rif) ?? $"✓ {Services.Rif.Normalizar(Rif)}"
-            + (Services.Rif.EsCedula(Rif) ? " · cédula" : " · RIF válido");
+        ? "RIF (J-12345678-9), cédula (V-12345678) o pasaporte (PAS-00AB123)."
+        : Services.IdentificacionCliente.Error(Rif) ?? $"✓ {Services.IdentificacionCliente.Normalizar(Rif)}"
+            + $" · {Services.IdentificacionCliente.TipoTexto(Rif)}";
 
     private string _nombre = string.Empty;
     public string Nombre
@@ -99,7 +99,7 @@ public sealed class ClienteEditorViewModel : CrudEditorViewModelBase<Cliente>
     public override Cliente ObtenerResultado()
     {
         var cliente = _original.Clonar();
-        cliente.Rif = Services.Rif.Normalizar(Rif) ?? Rif.Trim().ToUpperInvariant();
+        cliente.Rif = Services.IdentificacionCliente.Normalizar(Rif) ?? Rif.Trim().ToUpperInvariant();
         cliente.Nombre = Nombre.Trim();
         cliente.DireccionFiscal = DireccionFiscal.Trim();
         cliente.Telefono = Telefono.Trim();

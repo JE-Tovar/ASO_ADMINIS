@@ -166,7 +166,7 @@ public sealed class AccionVentaEditorViewModel : CrudEditorViewModelBase
 
     public sealed class AjusteRenglon(VentaLinea linea)
     {
-        public string Articulo { get; } = $"{linea.Descripcion} · {linea.CantidadTexto}";
+        public string Articulo { get; } = $"{linea.DescripcionConReceta} · {linea.CantidadTexto}";
         public string Descuento { get; set; } = linea.DescuentoPorcentaje.ToString("0.##");
         public bool Cortesia { get; set; } = linea.EsCortesia;
         public bool AdmiteDescuento { get; } = !linea.EsCortesia;

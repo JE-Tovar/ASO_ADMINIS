@@ -8,7 +8,7 @@
              d:DesignWidth="380">
 
   <StackPanel>
-    <controls:FormField Etiqueta="RIF o cédula" Ayuda="{Binding RifAyuda}">
+    <controls:FormField Etiqueta="RIF, cédula o pasaporte" Ayuda="{Binding RifAyuda}">
       <TextBox Style="{StaticResource FormTextBoxStyle}"
                Text="{Binding Rif, UpdateSourceTrigger=PropertyChanged}" />
     </controls:FormField>

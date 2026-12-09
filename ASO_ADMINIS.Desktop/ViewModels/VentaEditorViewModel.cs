@@ -25,6 +25,9 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     private readonly VentasService _servicio;
     private readonly decimal _tasa;
     private readonly IServicioDialogo _dialogos;
+    private readonly FormatoEtiqueta? _etiquetas;
+    private LineaVentaEditorViewModel? _lineaSeleccionada;
+    private int _siguienteReceta = 1;
     private string _descuentoGeneral = string.Empty;
     private OrdenCasheaEditorViewModel? _editorCashea;
     private Venta? _borradorCashea;
@@ -44,12 +47,14 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
                                 VentasService servicio,
                                 decimal? tasaCambio,
                                 FormatoEtiqueta? etiquetas = null,
-                                IServicioDialogo? dialogos = null)
+                                IServicioDialogo? dialogos = null,
+                                Func<IReadOnlyList<RecetaVenta>>? leerRecetas = null)
     {
         _original = original.Clonar();
         _servicio = servicio;
         _tasa = tasaCambio ?? 0m;
         _dialogos = dialogos ?? new ServicioDialogo();
+        _etiquetas = etiquetas;
 
         Articulos = articulos;
         _clientes = clientes;
@@ -66,8 +71,15 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         Lineas.CollectionChanged += AlCambiarColeccion;
         Pagos.CollectionChanged += AlCambiarColeccion;
 
-        Buscador = new BuscadorArticulosViewModel(articulos, AgregarArticulo, etiquetas);
-        QuitarLineaCommand = new RelayCommand<LineaVentaEditorViewModel>(l => { if (l is not null) Lineas.Remove(l); });
+        Buscador = new BuscadorArticulosViewModel(
+            [.. articulos.Where(a => !a.EsServicioDeReceta)], AgregarArticulo, etiquetas,
+            recetas: leerRecetas?.Invoke(), alElegirReceta: receta => AbrirReceta(receta));
+        QuitarLineaCommand = new RelayCommand<LineaVentaEditorViewModel>(QuitarLinea);
+        EditarRecetaCommand = new RelayCommand(() =>
+        {
+            if (LineaSeleccionada?.GrupoRecetaId is { } grupo)
+                EditarReceta(grupo);
+        }, () => PuedeEditarVenta && LineaSeleccionada?.GrupoRecetaId is not null);
         AgregarPagoCommand = new RelayCommand(() => Pagos.Add(NuevoPago()));
         QuitarPagoCommand = new RelayCommand<PagoVentaEditorViewModel>(p => { if (p is not null) Pagos.Remove(p); });
         CobrarRestoCommand = new RelayCommand(CobrarResto);
@@ -84,6 +96,12 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     public ICommand CreditoYCortesiasCommand { get; }
     public ICommand AplicarDescuentosCommand { get; }
     public ICommand HabilitarCasheaCommand { get; }
+    public ICommand EditarRecetaCommand { get; }
+    public LineaVentaEditorViewModel? LineaSeleccionada
+    {
+        get => _lineaSeleccionada;
+        set { if (SetProperty(ref _lineaSeleccionada, value)) CommandManager.InvalidateRequerySuggested(); }
+    }
     public bool EsCortesiaCompleta => _calculado.EsCortesiaCompleta;
     public bool PuedeEditarVenta => _borradorCashea is null;
     public bool MuestraPagos => !EsCortesiaCompleta && PuedeEditarVenta;
@@ -135,7 +153,12 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
 
     private void HabilitarCashea()
     {
-        var factura = Construir();
+        var factura = ObtenerResultado();
+        if (!ConfirmarPreciosRecetas(factura, out var error))
+        {
+            _dialogos.Informar("Revise la receta", error!);
+            return;
+        }
         if (_editorCashea is null)
             _editorCashea = new OrdenCasheaEditorViewModel(factura, _servicio, _dialogos);
         else
@@ -307,10 +330,10 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     }
 
     public string ClienteRifAyuda => string.IsNullOrWhiteSpace(ClienteRif)
-        ? "Obligatorio. Escriba la cédula, el RIF o el nombre para buscarlo."
-        : Rif.Normalizar(ClienteRif) is null
+        ? "Busque por RIF, cédula, pasaporte (PAS-00AB123) o nombre."
+        : IdentificacionCliente.Normalizar(ClienteRif) is null
             ? "Buscando por nombre: elija de la lista o escriba la identificación."
-            : Rif.Error(ClienteRif) ?? (Rif.EsCedula(ClienteRif) ? "✓ Cédula" : "✓ RIF válido");
+            : IdentificacionCliente.Error(ClienteRif) ?? $"✓ {IdentificacionCliente.TipoTexto(ClienteRif)}";
 
     private string _clienteNombre = string.Empty;
     public string ClienteNombre
@@ -350,7 +373,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
 
     public bool EsConsumidorFinal => string.IsNullOrWhiteSpace(ClienteRif);
     public bool EsClienteRegistrado => _clienteCargado is not null;
-    public bool EsClienteNuevo => !EsConsumidorFinal && _clienteCargado is null && Rif.Normalizar(ClienteRif) is not null;
+    public bool EsClienteNuevo => !EsConsumidorFinal && _clienteCargado is null && IdentificacionCliente.Normalizar(ClienteRif) is not null;
 
     public string EstadoClienteTexto => EsConsumidorFinal
         ? "Faltan los datos del cliente"
@@ -434,7 +457,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         }
 
         MostrarSugerencias = false;
-        if (Rif.Normalizar(ClienteRif) is { } normal && normal != ClienteRif)
+        if (IdentificacionCliente.Normalizar(ClienteRif) is { } normal && normal != ClienteRif)
             ClienteRif = normal;
     }
 
@@ -477,6 +500,8 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     /// </summary>
     public void AgregarArticulo(Articulo articulo, decimal? cantidad = null)
     {
+        if (articulo.EsServicioDeReceta)
+            return;
         if (cantidad is null && articulo.EsGranel)
         {
             var pesar = NuevaLinea();
@@ -488,7 +513,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         }
 
         var suma = cantidad ?? 1m;
-        var existente = Lineas.FirstOrDefault(l => l.ArticuloSeleccionado?.Id == articulo.Id);
+        var existente = Lineas.FirstOrDefault(l => l.GrupoRecetaId is null && l.ArticuloSeleccionado?.Id == articulo.Id);
         if (existente is not null)
         {
             var actual = decimal.TryParse(existente.Cantidad, out var c) ? c : 0m;
@@ -500,6 +525,119 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         linea.ArticuloSeleccionado = articulo;
         linea.Cantidad = suma.ToString("0.###");
         Lineas.Add(linea);
+    }
+
+    private void EditarReceta(Guid grupo)
+    {
+        var actuales = Lineas.Where(l => l.GrupoRecetaId == grupo).ToList();
+        if (actuales.FirstOrDefault(l => l.EsManoDeObra) is not { } trabajo)
+            return;
+
+        AbrirReceta(new RecetaVenta
+        {
+            Nombre = trabajo.NombreReceta,
+            ServicioId = trabajo.ArticuloSeleccionado!.Id,
+            Materiales = [.. actuales.Where(l => !l.EsManoDeObra).Select(l => new MaterialRecetaVenta
+                { ArticuloId = l.ArticuloSeleccionado!.Id, Cantidad = l.CantidadValor })]
+        }, grupo);
+    }
+
+    private void AbrirReceta(RecetaVenta inicial, Guid? id = null)
+    {
+        if (!PuedeEditarVenta)
+            return;
+
+        try
+        {
+            var catalogo = _servicio.CatalogoParaRecetas();
+            var editor = new RecetaEditorViewModel(catalogo, false, inicial: inicial,
+                etiquetas: _etiquetas, editarGrupo: id.HasValue);
+            if (_dialogos.MostrarEditor(editor) && editor.Resultado is { } receta)
+            {
+                PonerReceta(receta, id, catalogo);
+                LineaSeleccionada = null;
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            _dialogos.Informar("No se pudo abrir la receta", ex.Message);
+        }
+    }
+
+    internal void PonerReceta(RecetaVenta receta, Guid? grupoAnterior = null, IReadOnlyList<Articulo>? catalogo = null)
+    {
+        if (!PuedeEditarVenta)
+            return;
+        var articulos = (catalogo ?? Articulos).ToDictionary(a => a.Id);
+        RecetasVentaService.ValidarComposicion(articulos.GetValueOrDefault(receta.ServicioId),
+            [.. receta.Materiales.Select(m => (articulos.GetValueOrDefault(m.ArticuloId), m.Cantidad))]);
+        var anteriores = grupoAnterior is { } anterior ? Lineas.Where(l => l.GrupoRecetaId == anterior).ToList() : [];
+        var pos = anteriores.Count > 0 ? Lineas.IndexOf(anteriores[0]) : Lineas.Count;
+        var grupo = grupoAnterior ?? Guid.NewGuid();
+        var numero = anteriores.FirstOrDefault()?.NumeroReceta ?? _siguienteReceta++;
+        foreach (var linea in anteriores)
+            Lineas.Remove(linea);
+
+        void Insertar(int id, decimal cantidad)
+        {
+            var previa = anteriores.FirstOrDefault(l => l.ArticuloSeleccionado?.Id == id);
+            var nueva = NuevaLinea();
+            nueva.GrupoRecetaId = grupo;
+            nueva.NombreReceta = receta.Nombre;
+            nueva.NumeroReceta = numero;
+            nueva.ArticuloSeleccionado = articulos[id];
+            nueva.Cantidad = cantidad.ToString("0.###");
+            nueva.Descuento = previa?.Descuento ?? string.Empty;
+            nueva.EsCortesia = previa?.EsCortesia ?? false;
+            Lineas.Insert(pos++, nueva);
+        }
+
+        foreach (var material in receta.Materiales)
+            Insertar(material.ArticuloId, material.Cantidad);
+        Insertar(receta.ServicioId, 1m);
+    }
+
+    private void QuitarLinea(LineaVentaEditorViewModel linea)
+    {
+        if (linea.GrupoRecetaId is { } grupo &&
+            (linea.EsManoDeObra || Lineas.Count(l => l.GrupoRecetaId == grupo && !l.EsManoDeObra) == 1))
+        {
+            if (_dialogos.Confirmar("Quitar receta", "Se retirarán la mano de obra y los materiales de esta receta."))
+                foreach (var miembro in Lineas.Where(l => l.GrupoRecetaId == grupo).ToList())
+                    Lineas.Remove(miembro);
+            return;
+        }
+        Lineas.Remove(linea);
+    }
+
+    internal void RefrescarArticulosRecetas()
+    {
+        var catalogo = _servicio.CatalogoParaRecetas().ToDictionary(a => a.Id);
+        foreach (var linea in Lineas)
+            if (linea.ArticuloSeleccionado is { } articulo && catalogo.TryGetValue(articulo.Id, out var vigente))
+                linea.ArticuloSeleccionado = vigente;
+        Recalcular();
+    }
+
+    private bool ConfirmarPreciosRecetas(Venta factura, out string? error)
+    {
+        try
+        {
+            _servicio.VerificarPreciosRecetas(factura);
+            error = null;
+            return true;
+        }
+        catch (PrecioRecetaCambioException ex)
+        {
+            RefrescarArticulosRecetas();
+            error = ex.Message;
+            return false;
+        }
+        catch (InvalidOperationException ex)
+        {
+            error = ex.Message;
+            return false;
+        }
     }
 
     public bool SinLineas => Lineas.Count == 0;
@@ -684,7 +822,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         venta.Fecha = DateTime.Now;
         // El servicio lo confirma (o lo da de alta) al emitir.
         venta.ClienteId = _clienteCargado?.Id;
-        venta.ClienteRif = (Rif.Normalizar(ClienteRif) ?? ClienteRif).Trim();
+        venta.ClienteRif = (IdentificacionCliente.Normalizar(ClienteRif) ?? ClienteRif).Trim();
         venta.ClienteNombre = ClienteNombre.Trim();
         venta.ClienteDireccion = ClienteDireccion.Trim();
         venta.ClienteTelefono = ClienteTelefono.Trim();
@@ -711,7 +849,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
             return false;
         }
         var factura = ObtenerResultado();
-        return _servicio.Validar(factura, out error);
+        return ConfirmarPreciosRecetas(factura, out error) && _servicio.Validar(factura, out error);
     }
 
     public override Venta ObtenerResultado()
@@ -739,6 +877,13 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
     }
 
     public IReadOnlyList<Articulo> Articulos { get; }
+    public Guid? GrupoRecetaId { get; set; }
+    public string NombreReceta { get; set; } = string.Empty;
+    public int NumeroReceta { get; set; }
+    public bool EsDeReceta => GrupoRecetaId.HasValue;
+    public bool EsManoDeObra => EsDeReceta && ArticuloSeleccionado?.EsServicio == true;
+    public string DescripcionTexto => GrupoRecetaId is null ? ArticuloSeleccionado?.Descripcion ?? string.Empty
+        : $"{ArticuloSeleccionado?.Descripcion} · {NombreReceta} ({NumeroReceta})";
 
     private Articulo? _articuloSeleccionado;
     public Articulo? ArticuloSeleccionado
@@ -750,6 +895,8 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
                 return;
 
             OnPropertyChanged(nameof(AlicuotaTexto));
+            OnPropertyChanged(nameof(DescripcionTexto));
+            OnPropertyChanged(nameof(EsManoDeObra));
             OnPropertyChanged(nameof(UnidadTexto));
             // El precio es el del catálogo y no se edita aquí: quien factura no lo cambia.
             OnPropertyChanged(nameof(PrecioUnitario));
@@ -803,20 +950,17 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
     /// <summary>Precio US$ sin IVA del catálogo, de solo lectura.</summary>
     public string PrecioUnitario => ArticuloSeleccionado is null
         ? string.Empty
+        : EsManoDeObra ? $"{_precioCalculadoUsd:N2} · {ArticuloSeleccionado.PorcentajeManoObra:0.##} %"
         : PrecioValor > 0 ? PrecioValor.ToString("N2") : "Sin precio";
 
+    private decimal _precioCalculadoUsd;
     public bool CantidadEsValida => decimal.TryParse(Cantidad, out var v) && v > 0;
-    private decimal CantidadValor => decimal.TryParse(Cantidad, out var v) ? v : 0m;
+    internal decimal CantidadValor => decimal.TryParse(Cantidad, out var v) ? v : 0m;
     private decimal PrecioValor => ArticuloSeleccionado?.PrecioVenta ?? 0m;
 
     public string AlicuotaTexto => ArticuloSeleccionado is { } a ? Alicuotas.Marca(a.Alicuota) : string.Empty;
 
-    public string ExistenciaTexto => ArticuloSeleccionado switch
-    {
-        null => string.Empty,
-        { EsServicio: true } => "Servicio",
-        var a => $"{a.Existencia:N2} {a.UnidadCorta}"
-    };
+    public string ExistenciaTexto => ArticuloSeleccionado?.DisponibleTexto ?? string.Empty;
 
     /// <summary>Se pinta en rojo si se pide más de lo disponible; el servicio lo vuelve a comprobar.</summary>
     public bool SePasa => ArticuloSeleccionado is { EsServicio: false } a && CantidadValor > a.Existencia;
@@ -833,6 +977,11 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
     {
         MontoTexto = calculada.Monto.ToString("N2");
         AjusteTexto = calculada.AjusteManualTexto;
+        if (EsManoDeObra && _precioCalculadoUsd != calculada.PrecioUnitarioUsd)
+        {
+            _precioCalculadoUsd = calculada.PrecioUnitarioUsd;
+            OnPropertyChanged(nameof(PrecioUnitario));
+        }
     }
 
     public VentaLinea Construir() => new()
@@ -841,6 +990,9 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
         EsServicio = ArticuloSeleccionado.EsServicio,
         Codigo = ArticuloSeleccionado.Codigo,
         Descripcion = ArticuloSeleccionado.Descripcion,
+        GrupoRecetaId = GrupoRecetaId,
+        NombreReceta = GrupoRecetaId is null ? string.Empty : NombreFacturable,
+        PorcentajeManoObra = EsManoDeObra ? ArticuloSeleccionado.PorcentajeManoObra : null,
         PresentacionNombre = ArticuloSeleccionado.UnidadCorta,
         Factor = 1m,
         Cantidad = CantidadValor,
@@ -849,6 +1001,15 @@ public sealed class LineaVentaEditorViewModel : ViewModelBase
         PrecioUnitarioUsd = PrecioValor,
         Alicuota = ArticuloSeleccionado.Alicuota
     };
+
+    private string NombreFacturable
+    {
+        get
+        {
+            var sufijo = $" ({NumeroReceta})";
+            return NombreReceta[..Math.Min(NombreReceta.Length, 100 - sufijo.Length)] + sufijo;
+        }
+    }
 
     private void Avisar()
     {

@@ -106,6 +106,12 @@ public static class Permisos
         public const string Crear = "Servicios.Crear";
         public const string Editar = "Servicios.Editar";
         public const string Eliminar = "Servicios.Eliminar";
+        public const string ConfigurarManoObra = "Servicios.ConfigurarManoObra";
+    }
+
+    public static class Recetas
+    {
+        public const string Administrar = "Recetas.Administrar";
     }
 
     /// <summary>Padrón de clientes (Ventas · Clientes).</summary>

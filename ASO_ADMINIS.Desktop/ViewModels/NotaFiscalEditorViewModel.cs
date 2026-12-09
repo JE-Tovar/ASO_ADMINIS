@@ -157,6 +157,13 @@ public sealed class DevolucionEditorViewModel(VentaLinea linea, decimal disponib
 {
     public VentaLinea Linea { get; } = linea;
     public decimal Disponible { get; } = disponible;
+    public bool EsManoDeObra => Linea.GrupoRecetaId.HasValue && Linea.PorcentajeManoObra.HasValue;
+    public bool PuedeAcreditarManoDeObra => EsManoDeObra && Disponible >= 1m;
+    public bool AcreditarManoDeObra
+    {
+        get => CantidadValor > 0m;
+        set => Cantidad = value && PuedeAcreditarManoDeObra ? "1" : string.Empty;
+    }
 
     public string FacturadoTexto => Linea.CantidadTexto;
     public string DisponibleTexto => Disponible.ToString("#,0.###");
@@ -170,6 +177,7 @@ public sealed class DevolucionEditorViewModel(VentaLinea linea, decimal disponib
             if (!SetProperty(ref _cantidad, value))
                 return;
             OnPropertyChanged(nameof(MontoTexto));
+            OnPropertyChanged(nameof(AcreditarManoDeObra));
             alCambiar();
         }
     }

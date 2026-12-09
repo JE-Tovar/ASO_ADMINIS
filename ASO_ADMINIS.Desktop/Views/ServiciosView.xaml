@@ -56,6 +56,8 @@
             <controls:ColumnaTexto Header="IVA" Binding="{Binding AlicuotaTexto}" Width="10*" MinWidth="70" />
             <controls:ColumnaNumero Header="Precio (US$)" Binding="{Binding PrecioVentaTexto}" Width="11*" MinWidth="86" />
             <controls:ColumnaNumero Header="Precio (Bs)" Binding="{Binding PrecioVentaBsTexto}" Width="12*" MinWidth="90" />
+            <controls:ColumnaNumero Header="Mano de obra" Binding="{Binding PorcentajeManoObra, StringFormat={}{0:0.##} %, TargetNullValue=—}"
+                                   Width="12*" MinWidth="100" />
             <DataGridTemplateColumn Header="Estado" Width="96">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>

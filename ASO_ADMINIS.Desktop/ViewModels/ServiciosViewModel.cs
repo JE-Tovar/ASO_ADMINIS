@@ -23,6 +23,8 @@ public sealed class ServiciosViewModel : PantallaCrudViewModel<Articulo, int>
     private readonly TasaCambioService _tasaCambio;
     private readonly IVentaDataSource _ventas;
     private readonly IServicioDialogo _dialogos;
+    private readonly IArticuloDataSource _articulos;
+    private readonly ISesionActual _sesion;
 
     public ServiciosViewModel(Modulo modulo, Submodulo submodulo)
         : this(modulo, submodulo, DataSourceFactory.CrearArticulos(),
@@ -38,6 +40,8 @@ public sealed class ServiciosViewModel : PantallaCrudViewModel<Articulo, int>
         : base(modulo, submodulo, articulos, dialogos, sesion)
     {
         _dialogos = dialogos;
+        _articulos = articulos;
+        _sesion = sesion;
         _inventario = new InventarioService(articulos,
                                             DataSourceFactory.CrearEntradasInventario(),
                                             DataSourceFactory.CrearSalidasInventario());
@@ -88,7 +92,28 @@ public sealed class ServiciosViewModel : PantallaCrudViewModel<Articulo, int>
 
     protected override CrudEditorViewModelBase<Articulo> CrearEditor(Articulo item) =>
         new ServicioEditorViewModel(item, _inventario, _tasaCambio.Actual()?.Valor,
-            [.. Items.Where(a => a.EsServicio).Select(a => a.Categoria)]);
+            [.. Items.Where(a => a.EsServicio).Select(a => a.Categoria)], _sesion.Puede(Permisos.Servicios.ConfigurarManoObra));
+
+    protected override void Agregar() => Guardar(CrearNuevo());
+
+    protected override void Editar()
+    {
+        if (SelectedItem is { } servicio)
+            Guardar(servicio);
+    }
+
+    private void Guardar(Articulo original)
+    {
+        var editor = CrearEditor(original);
+        if (!_dialogos.MostrarEditor(editor))
+            return;
+        Intentar("No se pudo guardar el servicio", () =>
+        {
+            var servicio = editor.ObtenerResultado();
+            RecetasVentaService.GuardarServicio(servicio, _articulos, _inventario, _sesion);
+            SeleccionarTrasRecargar(servicio.Id);
+        });
+    }
 
     public override void Recargar()
     {
@@ -120,7 +145,8 @@ public sealed class ServicioEditorViewModel : CrudEditorViewModelBase<Articulo>
     public ServicioEditorViewModel(Articulo original,
                                    InventarioService servicio,
                                    decimal? tasaCambio,
-                                   IEnumerable<string> categoriasUsadas)
+                                   IEnumerable<string> categoriasUsadas,
+                                   bool puedeConfigurarManoObra = false)
     {
         _original = original;
         _servicio = servicio;
@@ -132,6 +158,8 @@ public sealed class ServicioEditorViewModel : CrudEditorViewModelBase<Articulo>
         Notas = original.Notas;
         Activo = original.Id == 0 || original.Activo;
         PrecioVenta = original.PrecioVenta == 0 ? string.Empty : original.PrecioVenta.ToString("0.##");
+        PorcentajeManoObra = original.PorcentajeManoObra?.ToString("0.##") ?? string.Empty;
+        PuedeConfigurarManoObra = puedeConfigurarManoObra;
         AlicuotaSeleccionada = original.Alicuota;
 
         Categorias = [.. categoriasUsadas.Append("Servicios")
@@ -180,6 +208,9 @@ public sealed class ServicioEditorViewModel : CrudEditorViewModelBase<Articulo>
     }
 
     private string _precioVenta = string.Empty;
+    public string PorcentajeManoObra { get; set; }
+    public bool PuedeConfigurarManoObra { get; }
+
     public string PrecioVenta
     {
         get => _precioVenta;
@@ -212,9 +243,16 @@ public sealed class ServicioEditorViewModel : CrudEditorViewModelBase<Articulo>
 
     protected override bool Validar(out string? error)
     {
-        if (!decimal.TryParse(PrecioVenta, out var precio) || precio <= 0)
+        if (!string.IsNullOrWhiteSpace(PrecioVenta) && (!decimal.TryParse(PrecioVenta, out var precio) || precio < 0))
         {
             error = "Indique el precio del servicio: un número mayor que cero (US$, sin IVA).";
+            return false;
+        }
+
+        if (PuedeConfigurarManoObra && !string.IsNullOrWhiteSpace(PorcentajeManoObra) &&
+            (!decimal.TryParse(PorcentajeManoObra, out var porcentaje) || !RecetasVentaService.PorcentajeValido(porcentaje)))
+        {
+            error = "Indique un porcentaje mayor que cero y hasta 999,99 %, con hasta dos decimales.";
             return false;
         }
 
@@ -233,6 +271,8 @@ public sealed class ServicioEditorViewModel : CrudEditorViewModelBase<Articulo>
         articulo.Categoria = Categoria.Trim();
         articulo.Alicuota = AlicuotaSeleccionada;
         articulo.PrecioVenta = decimal.TryParse(PrecioVenta, out var precio) ? precio : 0m;
+        if (PuedeConfigurarManoObra)
+            articulo.PorcentajeManoObra = decimal.TryParse(PorcentajeManoObra, out var porcentaje) ? porcentaje : null;
         articulo.Notas = Notas.Trim();
         articulo.Activo = Activo;
 

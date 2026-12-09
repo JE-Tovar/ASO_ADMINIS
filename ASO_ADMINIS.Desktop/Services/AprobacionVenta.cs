@@ -28,10 +28,11 @@ internal sealed class AprobacionVenta(
 
     private static Renglon[] Renglones(Venta venta, AccionProtegidaVenta accion) =>
         venta.Lineas.Select(l => new Renglon(l.ArticuloId, l.Cantidad, l.PrecioUnitarioUsd, l.Alicuota,
-            accion == AccionProtegidaVenta.Descuento ? l.DescuentoPorcentaje : 0m, l.EsCortesia)).ToArray();
+            accion == AccionProtegidaVenta.Descuento ? l.DescuentoPorcentaje : 0m, l.EsCortesia,
+            l.GrupoRecetaId, l.PorcentajeManoObra, l.GrupoRecetaId.HasValue ? l.PrecioUnitario : 0m)).ToArray();
 
     private sealed record Renglon(int? Articulo, decimal Cantidad, decimal Precio, TipoAlicuota Alicuota,
-        decimal Descuento, bool Cortesia);
+        decimal Descuento, bool Cortesia, Guid? GrupoReceta, decimal? ManoObra, decimal PrecioBsReceta);
 
     private sealed record Huella(Guid Id, TipoDocumentoVenta Tipo, decimal Tasa, string Datos,
         decimal Importe, DateTime? PrimeraCuota, int Cuotas, FrecuenciaCuotas Frecuencia)
@@ -39,7 +40,7 @@ internal sealed class AprobacionVenta(
         public static Huella De(Venta venta, AccionProtegidaVenta accion) => accion switch
         {
             AccionProtegidaVenta.Credito => new(venta.BorradorId, venta.Tipo, venta.TasaCambioUsada,
-                Rif.Normalizar(venta.ClienteRif) ?? venta.ClienteRif.Trim(), CalculoFiscal.Pendiente(venta),
+                IdentificacionCliente.Normalizar(venta.ClienteRif) ?? venta.ClienteRif.Trim(), CalculoFiscal.Pendiente(venta),
                 (venta.FechaPrimeraCuota ?? venta.FechaVencimientoCredito)?.Date,
                 venta.NumeroCuotas, venta.FrecuenciaCuotas),
             AccionProtegidaVenta.Cortesia => new(venta.BorradorId, venta.Tipo, venta.TasaCambioUsada,

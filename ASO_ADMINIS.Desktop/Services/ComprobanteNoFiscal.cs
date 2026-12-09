@@ -122,7 +122,7 @@ public sealed record ComprobanteNoFiscal(
 
         var cliente = new List<(string, string)>
         {
-            ("RIF / C.I.", TextosDeVenta.ClienteIdentificacion(v)),
+            ("Identificación", TextosDeVenta.ClienteIdentificacion(v)),
             ("Nombre o razón social", Valor(v.EsConsumidorFinal && string.IsNullOrWhiteSpace(v.ClienteNombre) ? "Consumidor final" : v.ClienteNombre))
         };
         if (!string.IsNullOrWhiteSpace(v.ClienteDireccion)) cliente.Add(("Dirección", v.ClienteDireccion));
@@ -131,7 +131,7 @@ public sealed record ComprobanteNoFiscal(
 
         var renglones = v.Lineas.Select(l => new Renglon(
             l.CantidadTexto,
-            (string.IsNullOrWhiteSpace(l.Codigo) ? l.Descripcion : $"{l.Descripcion} ({l.Codigo})")
+            (string.IsNullOrWhiteSpace(l.Codigo) ? l.DescripcionConReceta : $"{l.DescripcionConReceta} ({l.Codigo})")
                 + (l.EsCortesia ? " · Cortesía" : l.DescuentoBs > 0 ? $" (desc. Bs. {l.DescuentoBs:N2})" : ""),
             l.EsCortesia ? 0m.ToString("N2") : l.PrecioUnitarioTexto,
             v.EsOrdenEntrega ? string.Empty : l.AlicuotaTexto,

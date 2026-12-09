@@ -46,7 +46,7 @@
       </Grid.ColumnDefinitions>
 
       <controls:FormField Grid.Column="0" Etiqueta="Precio sin IVA (US$)"
-                          Ayuda="Es el precio con que se factura: en Ventas no se puede cambiar.">
+                          Ayuda="Para vender el servicio por separado, indique el precio y deje vacío el porcentaje de mano de obra.">
         <StackPanel>
           <TextBox Style="{StaticResource FormTextBoxStyle}"
                    Text="{Binding PrecioVenta, UpdateSourceTrigger=PropertyChanged}" />
@@ -63,6 +63,11 @@
                   SelectedValue="{Binding AlicuotaSeleccionada}" />
       </controls:FormField>
     </Grid>
+
+    <controls:FormField Etiqueta="Mano de obra (%)" Ayuda="Porcentaje del subtotal de los materiales. Con un porcentaje, el servicio se vende dentro de una receta.">
+      <TextBox Style="{StaticResource FormTextBoxStyle}" IsEnabled="{Binding PuedeConfigurarManoObra}"
+               Text="{Binding PorcentajeManoObra, UpdateSourceTrigger=PropertyChanged}" />
+    </controls:FormField>
 
     <controls:FormField Etiqueta="Notas">
       <TextBox Style="{StaticResource FormTextBoxStyle}"

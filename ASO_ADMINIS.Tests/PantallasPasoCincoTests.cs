@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ASO_ADMINIS.Desktop;
@@ -34,6 +35,8 @@ public sealed partial class PantallasPasoCincoTests
                 Renderizar(new VentaEditorView { DataContext = editor }, 1440, 900);
                 ValidarDescuentoEnRegistroYDetalle();
                 ValidarBotonCashea(app);
+                ValidarEdicionDeReceta(app, TipoDocumentoVenta.Factura);
+                ValidarEdicionDeReceta(app, TipoDocumentoVenta.OrdenEntrega);
 
                 var cuenta = new CuentaBancaria { Id = 1, Nombre = "Banco", Moneda = "Bs" };
                 var cuentaUsd = new CuentaBancaria { Id = 2, Nombre = "Divisas", Moneda = "US$" };
@@ -108,6 +111,109 @@ public sealed partial class PantallasPasoCincoTests
         hilo.Start();
         hilo.Join();
         Assert.Null(error);
+    }
+
+    private static void ValidarEdicionDeReceta(Application app, TipoDocumentoVenta tipo)
+    {
+        var montaje = Escenario.Montar(new VentasEnMemoria());
+        var trabajo = montaje.Articulos.GetById(Escenario.ServicioMezclaId)!.Clonar();
+        trabajo.PrecioVenta = 0m;
+        trabajo.PorcentajeManoObra = 30m;
+        montaje.Articulos.Update(trabajo);
+        var plantilla = new RecetaVenta
+        {
+            Nombre = "Preparación de aceite", ServicioId = trabajo.Id,
+            Materiales = [new MaterialRecetaVenta { ArticuloId = Escenario.AceiteId, Cantidad = 0.125m }]
+        };
+        var plantillaVacia = new RecetaVenta { Nombre = "Preparación a medida", ServicioId = trabajo.Id };
+        var dialogo = new DialogosPiloto(app);
+        var editor = new VentaEditorViewModel(new Venta { Tipo = tipo }, montaje.Articulos.GetAll().ToList(),
+            montaje.Clientes, montaje.Ventas, 40m, dialogos: dialogo, leerRecetas: () => [plantilla, plantillaVacia]);
+        var aceite = montaje.Articulos.GetById(Escenario.AceiteId)!.Clonar();
+        aceite.Descripcion = "Aceite lubricante de múltiples grados para motores diésel de servicio pesado y maquinaria industrial";
+        aceite.Categoria = "Lubricantes para maquinaria industrial";
+        montaje.Articulos.Update(aceite);
+        montaje.Entradas.Add(new EntradaInventario
+        {
+            Tipo = TipoEntrada.Ajuste, Estado = EstadoEntrada.Registrada,
+            Lineas = [new EntradaInventarioLinea { ArticuloId = aceite.Id, Cantidad = 0.004m, CantidadPresentacion = 0.004m }]
+        });
+        var vista = new VentaEditorView { DataContext = editor };
+        Renderizar(vista, 1440, 900);
+
+        var botones = Elementos<Button>(vista).ToList();
+        var recetaBoton = Assert.Single(botones, b => Equals(b.Content, "Editar receta"));
+        Assert.Same(editor.EditarRecetaCommand, recetaBoton.Command);
+        Assert.Same(botones.Single(b => b.Command == editor.CreditoYCortesiasCommand).Parent, recetaBoton.Parent);
+        Assert.Equal(Visibility.Visible, recetaBoton.Visibility);
+        Assert.False(recetaBoton.Command.CanExecute(null));
+        editor.Buscador.Texto = "preparacion";
+        Assert.Contains(editor.Buscador.Resultados, r => ReferenceEquals(r.Receta, plantilla));
+        var resultado = Assert.Single(editor.Buscador.Resultados, r => ReferenceEquals(r.Receta, plantillaVacia));
+        var buscadorVenta = Assert.Single(Elementos<ASO_ADMINIS.Desktop.Controls.BuscadorArticulos>(vista));
+        var popupVenta = Assert.IsType<Popup>(buscadorVenta.FindName("Lista"));
+        var resultadosVenta = Assert.IsAssignableFrom<FrameworkElement>(popupVenta.Child);
+        Renderizar(resultadosVenta, 560, 300);
+        Assert.Contains(Elementos<TextBlock>(resultadosVenta), t => t.Text == plantillaVacia.Nombre);
+        dialogo.Preparar<RecetaEditorViewModel>(receta =>
+        {
+            var formulario = RenderizarEditor(app, receta, ancho: 500);
+            receta.Buscador.Texto = "lubricante diésel";
+            var encontrado = Assert.IsType<Articulo>(Assert.Single(receta.Buscador.Resultados).Articulo);
+            Assert.Equal(aceite.Id, encontrado.Id);
+            Assert.Equal(20.004m, encontrado.Existencia);
+            var buscador = Assert.Single(Elementos<ASO_ADMINIS.Desktop.Controls.BuscadorArticulos>(formulario));
+            var popup = Assert.IsType<Popup>(buscador.FindName("Lista"));
+            var resultados = Assert.IsAssignableFrom<FrameworkElement>(popup.Child);
+            Renderizar(resultados, 500, 300);
+            var descripcion = Assert.Single(Elementos<TextBlock>(resultados), t => t.Text == aceite.Descripcion);
+            Assert.Equal(TextWrapping.Wrap, descripcion.TextWrapping);
+            Assert.True(descripcion.ActualHeight > descripcion.FontSize * 2);
+            Assert.Contains(Elementos<TextBlock>(resultados), t => t.Text == encontrado.DisponibleTexto);
+            receta.Buscador.CerrarCommand.Execute(null);
+            Assert.Equal(plantillaVacia.Nombre, receta.Nombre);
+            Assert.Equal(trabajo.Id, receta.Servicio!.Id);
+            Assert.Empty(receta.Materiales);
+            receta.GuardarCommand.Execute(null);
+            Assert.Contains("Agregue al menos un material", receta.ErrorValidacion);
+            receta.Buscador.Elegir(encontrado, 0.125m);
+        });
+        editor.Buscador.ResultadoSeleccionado = resultado;
+        editor.Buscador.Confirmar();
+
+        var material = Assert.Single(editor.Lineas, l => !l.EsManoDeObra);
+        var grupo = Assert.IsType<Guid>(material.GrupoRecetaId);
+        var lineas = Elementos<DataGrid>(vista).Single(g => ReferenceEquals(g.ItemsSource, editor.Lineas));
+        lineas.SelectedItem = material;
+        Assert.True(recetaBoton.Command.CanExecute(null));
+        dialogo.Preparar<RecetaEditorViewModel>(receta =>
+        {
+            var formulario = RenderizarEditor(app, receta, ancho: 500);
+            var fila = Assert.Single(receta.Materiales);
+            var descripcion = Assert.Single(Elementos<TextBlock>(formulario), t => t.Text == aceite.Descripcion);
+            Assert.Equal(TextWrapping.Wrap, descripcion.TextWrapping);
+            Assert.True(descripcion.ActualHeight > descripcion.FontSize * 2);
+            Assert.Contains(Elementos<TextBlock>(formulario), t => t.Text == fila.Disponible);
+            var cantidad = Elementos<TextBox>(formulario).Single(c => ReferenceEquals(c.DataContext, fila));
+            cantidad.SetCurrentValue(TextBox.TextProperty, 0.25m.ToString());
+            Assert.Equal(0.25m, fila.CantidadValor);
+        });
+        recetaBoton.Command.Execute(null);
+
+        var documento = editor.ObtenerResultado();
+        Assert.Equal(tipo, documento.Tipo);
+        Assert.Equal(2, documento.Lineas.Count);
+        Assert.All(documento.Lineas, l => Assert.Equal(grupo, l.GrupoRecetaId));
+        Assert.Equal(0.25m, Assert.Single(documento.Lineas, l => !l.EsServicio).Cantidad);
+        Assert.Equal(15m, Assert.Single(documento.Lineas, l => l.EsServicio).PrecioUnitario);
+        Assert.Equal(0.125m, Assert.Single(plantilla.Materiales).Cantidad);
+        Assert.Empty(plantillaVacia.Materiales);
+        Assert.Null(lineas.SelectedItem);
+        Assert.False(recetaBoton.Command.CanExecute(null));
+        var comprobante = ComprobanteNoFiscal.De(documento, montaje.OrganizacionActual, "", false);
+        Assert.Equal(2, comprobante.Renglones.Count);
+        Assert.All(comprobante.Renglones, r => Assert.Contains("Preparación a medida (1)", r.Descripcion));
+        Assert.Equal(tipo == TipoDocumentoVenta.Factura, comprobante.MuestraAlicuota);
     }
 
     private static void ValidarDescuentoEnRegistroYDetalle()
@@ -351,12 +457,12 @@ public sealed partial class PantallasPasoCincoTests
         }
     }
 
-    private static FrameworkElement RenderizarEditor(Application app, CrudEditorViewModelBase editor)
+    private static FrameworkElement RenderizarEditor(Application app, CrudEditorViewModelBase editor, int ancho = 640)
     {
         var plantilla = Assert.IsType<DataTemplate>(app.FindResource(new DataTemplateKey(editor.GetType())));
         var vista = Assert.IsAssignableFrom<FrameworkElement>(plantilla.LoadContent());
         vista.DataContext = editor;
-        Renderizar(vista, 640, 720);
+        Renderizar(vista, ancho, 720);
         return vista;
     }
 

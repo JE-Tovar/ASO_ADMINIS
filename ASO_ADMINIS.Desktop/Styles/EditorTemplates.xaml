@@ -428,6 +428,77 @@
     <views:ServicioEditorView />
   </DataTemplate>
 
+  <DataTemplate DataType="{x:Type vm:RecetaEditorViewModel}">
+    <StackPanel>
+      <controls:FormField Etiqueta="Nombre de la receta">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Nombre, UpdateSourceTrigger=PropertyChanged}" MaxLength="100" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Servicio de mano de obra" Ayuda="{Binding PorcentajeTexto}">
+        <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding Servicios}"
+                  DisplayMemberPath="Etiqueta" SelectedItem="{Binding Servicio}" />
+      </controls:FormField>
+      <TextBlock Text="Puedes guardar la plantilla sin materiales y agregarlos en cada venta."
+                 TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"
+                 Visibility="{Binding EsPlantilla, Converter={StaticResource BoolToVis}}" />
+      <controls:BuscadorArticulos Margin="0,4,0,8" DataContext="{Binding Buscador}" />
+      <DataGrid Style="{StaticResource DataGridStyle}" ItemsSource="{Binding Materiales}"
+                IsReadOnly="True" MaxHeight="300" CanUserSortColumns="False"
+                ScrollViewer.HorizontalScrollBarVisibility="Auto">
+        <DataGrid.Columns>
+          <DataGridTemplateColumn Header="Material" Width="4*" MinWidth="116">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <StackPanel Margin="0,4,6,4">
+                  <TextBlock Text="{Binding Descripcion}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Codigo}" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{StaticResource FsCaption}" />
+                </StackPanel>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn Header="Disponible" Width="1.3*" MinWidth="90">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Disponible}" TextWrapping="Wrap" TextAlignment="Right" VerticalAlignment="Center">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding FaltaExistencia}" Value="True">
+                          <Setter Property="Foreground" Value="{DynamicResource DangerTextBrush}" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <controls:ColumnaNumero Header="Precio US$" Binding="{Binding Precio}" Width="1.1*" MinWidth="82" />
+          <DataGridTemplateColumn Header="Cantidad" Width="*" MinWidth="75">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <TextBox Style="{StaticResource LineaTextBoxStyle}" TextAlignment="Right"
+                         Text="{Binding Cantidad, UpdateSourceTrigger=PropertyChanged}" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn Width="88">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <Button Content="Quitar" Style="{StaticResource SecondaryButtonStyle}"
+                        Padding="8,4" HorizontalAlignment="Center"
+                        Command="{Binding DataContext.QuitarCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                        CommandParameter="{Binding}" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+        </DataGrid.Columns>
+      </DataGrid>
+      <CheckBox Content="Plantilla activa" Margin="0,12,0,0" IsChecked="{Binding Activa}"
+                Visibility="{Binding EsPlantilla, Converter={StaticResource BoolToVis}}" />
+    </StackPanel>
+  </DataTemplate>
+
   <DataTemplate DataType="{x:Type vm:ArticuloEditorViewModel}">
     <views:ArticuloEditorView />
   </DataTemplate>
