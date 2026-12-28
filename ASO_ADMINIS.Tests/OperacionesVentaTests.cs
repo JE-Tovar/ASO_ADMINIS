@@ -20,17 +20,54 @@ public sealed class OperacionesVentaTests
             _montaje.CuentasPorCobrar, _montaje.TasasFuente, _montaje.Sesion);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cashea_factura_una_ode_sin_duplicar_el_cobro_ni_la_salida(bool contingencia)
+    {
+        var ordenes = new FuenteEnMemoria<OrdenCashea>();
+        var ventas = new VentasEnMemoria();
+        var montaje = Escenario.Montar(ventas, ordenesCashea: ordenes);
+        var servicio = montaje.Ventas;
+        var borrador = Escenario.Borrador();
+        borrador.Tipo = TipoDocumentoVenta.OrdenEntrega;
+        borrador.Lineas = [Escenario.Renglon(Escenario.AceiteId, "litro", 1, 5m)];
+        borrador.Pagos =
+        [
+            new VentaPago { Metodo = MetodoPago.EfectivoBs, MontoBs = 50m },
+            new VentaPago { Metodo = MetodoPago.Cashea, MontoBs = 150m, Referencia = "ODE-CASHEA" }
+        ];
+        var orden = servicio.RegistrarOrdenEntrega(servicio.ConfirmarOrdenCashea(borrador, 50m, 150m), 1);
+        Assert.Null(Assert.Single(ordenes.GetAll()).FacturaId);
+        Assert.Single(montaje.Salidas.GetAll());
+        Assert.Throws<InvalidOperationException>(() => servicio.EmitirOrdenCashea("ODE-CASHEA", 1));
+
+        var diferencia = new VentaPago { Metodo = MetodoPago.EfectivoBs, MontoBs = 32m };
+        var papel = contingencia
+            ? new VentasService.DatosContingencia("Serie A 000001", "00-000001", DateTime.Now, "Avería de la máquina")
+            : null;
+        var factura = servicio.EmitirOrdenCashea("ODE-CASHEA", 1, diferencia: diferencia, contingencia: papel);
+        Assert.Equal(orden.Id, factura.DocumentoAfectadoId);
+        Assert.Equal(232m, factura.Total);
+        Assert.Equal(32m, Assert.Single(factura.PagosDelDocumento).MontoBs);
+        Assert.Equal(contingencia, factura.EnContingencia);
+        Assert.Single(montaje.Salidas.GetAll());
+        Assert.Equal(82m, montaje.Turnos.Esperado(montaje.Turnos.TurnoParaFacturar()!).Bs);
+        Assert.Equal(factura.Id, Assert.Single(ordenes.GetAll()).FacturaId);
+        Assert.Throws<InvalidOperationException>(() => servicio.EmitirOrdenCashea("ODE-CASHEA", 1));
+    }
+
     private Venta Nota(Venta factura, decimal cantidad = 1m) =>
         _montaje.Ventas.EmitirNotaCredito(factura, [(factura.Lineas[0], cantidad)], "Devolución", 1);
 
     [Fact]
-    public void Cashea_se_rechaza_en_ordenes_nuevas_y_las_existentes_pueden_liquidarse()
+    public void Cashea_requiere_confirmacion_para_una_ode_y_las_existentes_pueden_liquidarse()
     {
         var borrador = Escenario.Borrador();
         borrador.Pagos[0].MontoBs = 100m;
         borrador.Pagos.Add(new VentaPago { Metodo = MetodoPago.Cashea, MontoBs = 300m, Referencia = "CAS-ODE" });
         var error = Assert.Throws<InvalidOperationException>(() => _montaje.Ventas.RegistrarOrdenEntrega(borrador, 1));
-        Assert.Contains("Cashea solo se admite al emitir una factura.", error.Message);
+        Assert.Contains("Confirme la orden en la ventana de Cashea", error.Message);
         Assert.Empty(_ventas.GetAll());
 
         borrador.Tipo = TipoDocumentoVenta.OrdenEntrega;

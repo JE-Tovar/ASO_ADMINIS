@@ -39,6 +39,9 @@ public class Organizacion : IEntidad<int>, IConVersion
     public string DireccionFiscal { get; set; } = string.Empty;
     public string Telefono { get; set; } = string.Empty;
 
+    public CondicionIva CondicionFrenteAlIva { get; set; }
+    public MedioFiscal MedioFiscalPrincipal { get; set; }
+
     /// <summary>
     /// Contribuyente especial designado por el SENIAT. Decide dos cosas: si se percibe el IGTF
     /// (3 % sobre lo cobrado en divisas) y si el libro de ventas se lleva por quincena.

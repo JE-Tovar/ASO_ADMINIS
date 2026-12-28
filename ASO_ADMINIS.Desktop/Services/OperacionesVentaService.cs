@@ -44,11 +44,14 @@ public sealed class OperacionesVentaService(
         var facturasPortal = ordenesCashea?.GetAll().Select(o => o.FacturaId).ToHashSet() ?? [];
         var notas = documentos.Where(v => v.Tipo == TipoDocumentoVenta.NotaCredito && v.DocumentoAfectadoId.HasValue)
             .ToLookup(v => v.DocumentoAfectadoId!.Value);
-        return documentos.Where(v => v.EsVentaComercial && Financiado(v) > 0m)
+        var ordenesFacturadas = documentos.Where(v => v.FacturaDeOrdenEntrega).Select(v => v.DocumentoAfectadoId).ToHashSet();
+        return documentos.Where(v => v.EsVentaComercial && Financiado(v) > 0m && !ordenesFacturadas.Contains(v.Id))
             .OrderByDescending(v => v.Fecha)
             .Select(v =>
             {
-                var confirmados = movimientos[v.Id].Where(m => m.NotaCreditoId.HasValue).ToList();
+                var movimientosDeVenta = v.FacturaDeOrdenEntrega && v.DocumentoAfectadoId is { } ordenId
+                    ? movimientos[v.Id].Concat(movimientos[ordenId]) : movimientos[v.Id];
+                var confirmados = movimientosDeVenta.Where(m => m.NotaCreditoId.HasValue).ToList();
                 var pendientes = facturasPortal.Contains(v.Id)
                     ? notas[v.Id].Where(n => !confirmados.Any(m => m.NotaCreditoId == n.Id)).ToList()
                     : notas[v.Id].Where(n => ParteCashea(v, n, notas[v.Id]) >
@@ -56,7 +59,7 @@ public sealed class OperacionesVentaService(
                 var ajustes = facturasPortal.Contains(v.Id)
                     ? Math.Min(pendientes.Sum(n => n.Total), Financiado(v) - confirmados.Sum(m => m.MontoBs))
                     : notas[v.Id].Sum(n => ParteCashea(v, n, notas[v.Id])) - confirmados.Sum(m => m.MontoBs);
-                return new SaldoCashea(v, Financiado(v), PendienteCashea(v, movimientos[v.Id]),
+                return new SaldoCashea(v, Financiado(v), PendienteCashea(v, movimientosDeVenta),
                     Math.Max(0m, ajustes), confirmados.Sum(m => m.CompensadoBs), pendientes.Count > 0);
             }).ToList();
     }
@@ -96,11 +99,14 @@ public sealed class OperacionesVentaService(
             var factura = VentaComercial(facturaId);
             if (Financiado(factura) <= 0m)
                 throw new InvalidOperationException("La venta no contiene un pago Cashea.");
-            ValidarFecha(fecha, factura.Fecha);
+            if (factura.EsOrdenEntrega && ventas.GetAll().Any(v => v.Vigente && v.FacturaDeOrdenEntrega && v.DocumentoAfectadoId == facturaId))
+                throw new InvalidOperationException("Registre el movimiento en la factura vinculada a la orden de entrega.");
+            ValidarFecha(fecha, factura.DocumentoAfectadoFecha ?? factura.Fecha);
             referencia = referencia.Trim();
             if (referencia.Length is 0 or > 60)
                 throw new InvalidOperationException("Indique una referencia de hasta 60 caracteres.");
-            var movimientos = cashea.GetAll().Where(m => m.FacturaId == facturaId).ToList();
+            var movimientos = cashea.GetAll().Where(m => m.FacturaId == facturaId ||
+                factura.FacturaDeOrdenEntrega && m.FacturaId == factura.DocumentoAfectadoId).ToList();
             var esAjustePortal = notaId.HasValue && UsaOrdenCashea(facturaId);
             if (esAjustePortal)
             {

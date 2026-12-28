@@ -25,7 +25,9 @@ public sealed class OrdenesCasheaViewModel : CrudEditorViewModelBase
     public override double AnchoEditor => Ancho.Estandar;
     public override string TextoAccion => Seleccionada?.Estado switch
     {
-        EstadoOrdenCashea.InicialConfirmada => "Emitir factura",
+        EstadoOrdenCashea.InicialConfirmada when _ventas.TipoPendienteCashea(Seleccionada) == TipoDocumentoVenta.OrdenEntrega
+            => "Registrar ODE",
+        EstadoOrdenCashea.InicialConfirmada => "Facturar",
         EstadoOrdenCashea.EmisionPorRevisar => "Habilitar reintento",
         _ => "Confirmar vínculo"
     };
@@ -40,10 +42,13 @@ public sealed class OrdenesCasheaViewModel : CrudEditorViewModelBase
                 return;
             Confirmacion = false;
             foreach (var nombre in new[] { nameof(TextoAccion), nameof(PideClave), nameof(PideConfirmacion),
-                     nameof(EnRevision), nameof(ParaVincular) })
+                     nameof(EnRevision), nameof(ParaVincular), nameof(EntregaTexto) })
                 OnPropertyChanged(nombre);
         }
     }
+
+    public string EntregaTexto => Seleccionada is { Estado: EstadoOrdenCashea.InicialConfirmada } orden &&
+        _ventas.NumeroOdeCashea(orden) is { } numero ? $"ODE {numero} · Pendiente de factura" : string.Empty;
 
     public bool EnRevision => Seleccionada?.Estado == EstadoOrdenCashea.EmisionPorRevisar;
     public bool ParaVincular => Seleccionada?.Estado == EstadoOrdenCashea.FacturaPorVincular;
@@ -52,6 +57,45 @@ public sealed class OrdenesCasheaViewModel : CrudEditorViewModelBase
     public bool PideClave => Seleccionada is { } orden && _ventas.OrdenCasheaRequiereClave(orden);
     public Func<string>? TomarClave { get; set; }
     internal Venta? Emitida { get; private set; }
+
+    private Venta? Facturar(OrdenCashea orden, CierreVentaEditorViewModel cierre, string clave)
+    {
+        Venta factura;
+        try
+        {
+            factura = _ventas.EmitirOrdenCashea(orden.Numero, _usuarioId, clave: clave, diferencia: cierre.Diferencia);
+        }
+        catch (InvalidOperationException ex) when (ex.InnerException is Services.Fiscal.EmisorFiscalException)
+        {
+            var papel = new ContingenciaEditorViewModel(ex.Message, cierre.Vista, _ventas,
+                permitirOde: !cierre.Vista.FacturaDeOrdenEntrega && _ventas.PuedePasarCasheaAOrden(cierre.Vista),
+                datos => _ventas.EmitirOrdenCashea(orden.Numero, _usuarioId, clave: clave, diferencia: cierre.Diferencia,
+                    contingencia: datos));
+            if (!_dialogos.MostrarEditor(papel))
+                return null;
+            if (papel.UsarOde)
+            {
+                var borradorOde = cierre.Vista.Clonar();
+                borradorOde.Tipo = TipoDocumentoVenta.OrdenEntrega;
+                _ventas.Preparar(borradorOde);
+                var resumenOde = new CierreVentaEditorViewModel(borradorOde, _ventas, _dialogos);
+                return _dialogos.MostrarEditor(resumenOde) ? RegistrarOde(orden, resumenOde, clave) : null;
+            }
+            if (papel.Registrada is not { } registrada)
+                return null;
+            factura = registrada;
+        }
+
+        VentasViewModel.AtenderSalidaDocumento(factura, cierre, _ventas.Emisor, _dialogos);
+        return factura;
+    }
+
+    private Venta RegistrarOde(OrdenCashea orden, CierreVentaEditorViewModel cierre, string clave)
+    {
+        var venta = _ventas.RegistrarOdeCasheaPendiente(orden, _usuarioId, clave);
+        VentasViewModel.AtenderSalidaDocumento(venta, cierre, _ventas.Emisor, _dialogos);
+        return venta;
+    }
 
     protected override bool Validar(out string? error)
     {
@@ -72,7 +116,16 @@ public sealed class OrdenesCasheaViewModel : CrudEditorViewModelBase
             switch (orden.Estado)
             {
                 case EstadoOrdenCashea.InicialConfirmada:
-                    Emitida = _ventas.EmitirOrdenCashea(orden.Numero, _usuarioId, clave: TomarClave?.Invoke() ?? "");
+                    var cierre = new CierreVentaEditorViewModel(_ventas.VistaPendienteCashea(orden), _ventas, _dialogos);
+                    if (!_dialogos.MostrarEditor(cierre))
+                        return false;
+                    var clave = TomarClave?.Invoke() ?? "";
+                    if (cierre.Vista.EsOrdenEntrega)
+                        Emitida = RegistrarOde(orden, cierre, clave);
+                    else
+                        Emitida = Facturar(orden, cierre, clave);
+                    if (Emitida is null)
+                        return false;
                     break;
                 case EstadoOrdenCashea.EmisionPorRevisar:
                     _ventas.RevisarEmisionCashea(orden.Id);

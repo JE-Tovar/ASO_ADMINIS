@@ -63,7 +63,7 @@ public sealed class ReporteVentasViewModel : PantallaViewModelBase
     private void Abrir()
     {
         if (Seleccionada is { } venta)
-            new ServicioDialogo().MostrarEditor(new VentaDetalleViewModel(venta));
+            new ServicioDialogo().MostrarEditor(new VentaDetalleViewModel(venta, _ventas));
     }
 
     /// <summary>Cuánto entró por cada método de pago en el período: lo que se mira al cuadrar caja.</summary>
@@ -137,15 +137,15 @@ public sealed class ReporteVentasViewModel : PantallaViewModelBase
         foreach (var venta in enRango)
             Items.Add(venta);
 
-        TotalUsdTexto = enRango.Sum(v => v.Signo * v.TotalUsd).ToString("N2");
-        TotalBsTexto = enRango.Sum(v => v.Signo * v.Total).ToString("N2");
-        TotalUnidadesTexto = enRango.Where(v => v.Tipo != TipoDocumentoVenta.NotaDebito)
+        TotalUsdTexto = enRango.Sum(v => v.Signo * (v.TasaCambioUsada > 0m && v.FacturaDeOrdenEntrega ? v.TotalComercialDelDocumento / v.TasaCambioUsada : v.TotalUsd)).ToString("N2");
+        TotalBsTexto = enRango.Sum(v => v.Signo * v.TotalComercialDelDocumento).ToString("N2");
+        TotalUnidadesTexto = enRango.Where(v => v.Tipo != TipoDocumentoVenta.NotaDebito && !v.FacturaDeOrdenEntrega)
             .Sum(v => v.Signo * v.Lineas.Sum(l => l.Cantidad)).ToString("N2");
 
         // Lo cobrado por método: los pagos de las facturas (las notas no llevan pagos). Un pago
         // en divisa se muestra con su monto en US$; uno en Bs, con su referencia a la tasa.
         PorMetodoPago.Clear();
-        var pagos = enRango.SelectMany(v => v.Pagos.Select(p => (Venta: v, Pago: p))).ToList();
+        var pagos = enRango.SelectMany(v => v.PagosDelDocumento.Select(p => (Venta: v, Pago: p))).ToList();
         foreach (var grupo in pagos.GroupBy(x => x.Pago.MetodoTexto)
                                    .OrderByDescending(g => g.Sum(x => x.Pago.MontoBs)))
             PorMetodoPago.Add(new ResumenMetodoPago(
@@ -165,7 +165,7 @@ public sealed class ReporteVentasViewModel : PantallaViewModelBase
         Graficos.Barras("Ventas por día (Bs, neto de notas)",
             ventas.GroupBy(v => v.Fecha.Date)
                   .OrderBy(g => g.Key)
-                  .Select(g => (g.Key.ToString("dd/MM"), (double)g.Sum(v => v.Signo * v.Total))));
+                  .Select(g => (g.Key.ToString("dd/MM"), (double)g.Sum(v => v.Signo * v.TotalComercialDelDocumento))));
 
     /// <summary>
     /// La categoría es texto libre en el artículo: se agrupa sin distinguir mayúsculas y un
@@ -177,6 +177,7 @@ public sealed class ReporteVentasViewModel : PantallaViewModelBase
                                                            IReadOnlyDictionary<int, Articulo> articulosPorId)
     {
         var porCategoria = ventas
+            .Where(v => !v.FacturaDeOrdenEntrega)
             .SelectMany(v => v.Lineas.Where(l => l.ArticuloId is not null).Select(l => (Linea: l, v.Signo)))
             .GroupBy(x =>
                 articulosPorId.TryGetValue(x.Linea.ArticuloId!.Value, out var a) && !string.IsNullOrWhiteSpace(a.Categoria)

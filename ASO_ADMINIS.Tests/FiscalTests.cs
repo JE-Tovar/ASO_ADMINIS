@@ -1,4 +1,6 @@
 using System.IO;
+using ASO_ADMINIS.Desktop.BD;
+using Microsoft.EntityFrameworkCore;
 using ASO_ADMINIS.Desktop.Models;
 using ASO_ADMINIS.Desktop.Services;
 using ASO_ADMINIS.Desktop.Services.Fiscal;
@@ -133,6 +135,108 @@ public class RangosContingenciaTests
 }
 
 // ======================================================================== Emisión incierta
+
+public class ExpedienteFiscalTests
+{
+    [Fact]
+    public void La_consulta_que_identifica_el_documento_del_pdf_se_puede_traducir_a_sql_server()
+    {
+        using var db = new AsoAdminisDbContext("Server=(localdb)\\MSSQLLocalDB;Database=SoloTraduccionSQL;Integrated Security=true");
+        var sql = SqlVentaDataSource.OrganizacionDelDocumentoFiscal(db, 12).ToQueryString();
+
+        Assert.Contains("FROM [Ventas]", sql);
+        Assert.Contains("[OrganizacionId]", sql);
+    }
+
+    [Fact]
+    public void Puede_confirmarse_el_reporte_aunque_el_canal_no_entregue_referencia()
+    {
+        var ventas = new VentasEnMemoria();
+        var servicio = Escenario.Montar(ventas).Ventas;
+        var factura = servicio.RegistrarEnContingencia(Escenario.Borrador(), "Serie A 1", "00-000001", 1);
+
+        servicio.CompletarExpedienteContingencia(factura.Id, DateTime.Today, "", null, DateTime.Today);
+
+        var guardada = ventas.GetById(factura.Id)!;
+        Assert.Equal(EstadoVenta.Registrada, guardada.Estado);
+        Assert.Equal(DateTime.Today, guardada.FechaTransmision);
+        Assert.Empty(guardada.ConstanciaContingencia);
+    }
+
+    [Fact]
+    public void La_transmision_confirmada_por_el_conector_no_requiere_referencia()
+    {
+        var ventas = new VentasEnMemoria();
+        var emisor = new EmisorDePrueba { PermiteReportarContingencia = true, ReferenciaReporte = null };
+        var servicio = Escenario.Montar(ventas, emisor: emisor).Ventas;
+        var factura = servicio.RegistrarEnContingencia(Escenario.Borrador(), "Serie A 1", "00-000001", 1);
+
+        Assert.Equal(1, servicio.TransmitirPendientes());
+
+        var guardada = ventas.GetById(factura.Id)!;
+        Assert.Equal(EstadoVenta.Registrada, guardada.Estado);
+        Assert.NotNull(guardada.FechaTransmision);
+        Assert.Empty(guardada.ConstanciaContingencia);
+    }
+
+    [Fact]
+    public void Un_original_digital_conserva_emisor_y_la_nota_requiere_el_canal_original()
+    {
+        var ventas = new VentasEnMemoria();
+        var pdf = "%PDF-1.4\n%%EOF"u8.ToArray();
+        var emisor = new EmisorDePrueba
+        {
+            Medio = MedioFiscal.ImprentaDigital,
+            Original = new ArchivoFiscalRecibido(".pdf", pdf)
+        };
+        var montaje = Escenario.Montar(ventas, emisor: emisor);
+        montaje.OrganizacionActual.CondicionFrenteAlIva = CondicionIva.Ordinario;
+        montaje.OrganizacionActual.MedioFiscalPrincipal = emisor.Medio;
+        var factura = montaje.Ventas.EmitirFactura(Escenario.Borrador(), 1);
+        var razonOriginal = montaje.OrganizacionActual.RazonSocial;
+        montaje.OrganizacionActual.RazonSocial = "Nombre actualizado";
+        Assert.Equal(razonOriginal, factura.FichaFiscal!.RazonSocial);
+        Assert.Equal(pdf, ventas.ObtenerOriginal(factura.Id)!.Contenido);
+
+        emisor.Canal = "otro-canal";
+        Assert.Throws<InvalidOperationException>(() => montaje.Ventas.EmitirNotaCredito(
+            factura, [(factura.Lineas[0], 1m)], "Devolución", 1));
+        Assert.Equal(1, emisor.Emisiones);
+
+        emisor.Canal = factura.FichaFiscal.Canal;
+        var nota = montaje.Ventas.EmitirNotaCredito(factura, [(factura.Lineas[0], 1m)], "Devolución", 1);
+        Assert.Equal(factura.NumeroControl, nota.ReferenciaFiscal!.Control);
+        Assert.Equal(factura.Total, nota.ReferenciaFiscal.Monto);
+        Assert.NotNull(ventas.ObtenerOriginal(nota.Id));
+    }
+
+    [Fact]
+    public void Una_nota_de_talonario_preserva_referencia_escaneo_y_constancia()
+    {
+        var ventas = new VentasEnMemoria();
+        var montaje = Escenario.Montar(ventas);
+        var servicio = montaje.Ventas;
+        var factura = servicio.EmitirFactura(Escenario.Borrador(), 1);
+        var escaneo = new ArchivoFiscalRecibido(".pdf", "%PDF-1.4\n%%EOF"u8.ToArray());
+        var datos = new VentasService.DatosContingencia("Serie NC 1", "00-000002", DateTime.Now, "Avería", escaneo);
+        var nota = servicio.EmitirNotaCredito(factura, [(factura.Lineas[0], 1m)], "Devolución", 1, datos);
+
+        Assert.Equal(EstadoVenta.PendienteTransmitir, nota.Estado);
+        Assert.Equal(MedioFiscal.Talonario, nota.FichaFiscal!.Medio);
+        Assert.Equal(factura.Id, nota.DocumentoAfectadoId);
+        Assert.Equal(escaneo.Contenido, ventas.ObtenerOriginal(nota.Id)!.Contenido);
+
+        servicio.CompletarExpedienteContingencia(nota.Id, DateTime.Today, "", null);
+        Assert.Equal(EstadoVenta.PendienteTransmitir, ventas.GetById(nota.Id)!.Estado);
+        Assert.Throws<InvalidOperationException>(() =>
+            servicio.CompletarExpedienteContingencia(nota.Id, DateTime.Today, "CONSTANCIA-01", null));
+        servicio.CompletarExpedienteContingencia(nota.Id, DateTime.Today, "CONSTANCIA-01", null, DateTime.Today);
+        Assert.Equal("CONSTANCIA-01", ventas.GetById(nota.Id)!.ConstanciaContingencia);
+        Assert.Equal(EstadoVenta.Registrada, ventas.GetById(nota.Id)!.Estado);
+        Assert.Throws<InvalidOperationException>(() =>
+            servicio.CompletarExpedienteContingencia(nota.Id, DateTime.Today, "DUPLICADO", null));
+    }
+}
 
 public class EmisionInciertaTests
 {

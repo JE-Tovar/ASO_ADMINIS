@@ -461,11 +461,60 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
     }
 
     [FactSql]
+    public void El_registro_paginado_en_sql_conserva_el_resumen_completo()
+    {
+        var dia = new DateTime(2018, 3, 17);
+        var fuente = new SqlVentaDataSource();
+        var orden = fuente.Add(new Venta
+        {
+            Numero = "PAG-ODE", CajaId = bd.Caja.Id, Fecha = dia, Tipo = TipoDocumentoVenta.OrdenEntrega, Total = 10m
+        });
+        using (var db = new AsoAdminisDbContext())
+        {
+            db.Ventas.AddRange(Enumerable.Range(1, 49).Select(i => new Venta
+            {
+                Numero = $"PAG-{i:D2}", CajaId = bd.Caja.Id, Fecha = dia, Total = 10m
+            }));
+            db.Ventas.Add(new Venta { Numero = "PAG-FUERA-DE-CAJA", Fecha = dia, Total = 900m });
+            db.SaveChanges();
+        }
+
+        var factura = fuente.Add(new Venta
+        {
+            Numero = "PAG-FACTURA", CajaId = bd.Caja.Id, Fecha = dia, Total = 12m, DocumentoAfectadoId = orden.Id,
+            Pagos = [new VentaPago { Metodo = MetodoPago.EfectivoBs, MontoBs = 10m, RegistradoEnOrdenEntrega = true }]
+        });
+
+        var ambito = new AmbitoRegistroVentas(false, bd.Caja.Id);
+        var filtro = new FiltroRegistroVentas(ambito, "Hoy", "PAG", dia);
+        var pagina = fuente.ConsultarRegistro(filtro, 1);
+        var paginaOrden = fuente.ConsultarRegistro(filtro, 1, documento: orden.Id);
+        var resumen = fuente.ResumirRegistro(ambito, dia);
+
+        Assert.Equal(51, pagina.Total);
+        Assert.Equal(50, pagina.Documentos.Count);
+        Assert.Equal(factura.Id, pagina.Documentos[0].Id);
+        Assert.Single(pagina.Documentos[0].Pagos);
+        Assert.Equal(2, paginaOrden.Numero);
+        Assert.Equal(orden.Id, Assert.Single(paginaOrden.Documentos).Id);
+        Assert.Equal(502m, resumen.TotalMes);
+        Assert.Equal(50, resumen.FacturasMes);
+        Assert.Equal(1, resumen.OrdenesMes);
+    }
+
+    [FactSql]
     public void La_exportacion_portable_trae_todas_las_tablas_con_sus_renglones()
     {
         var carpeta = Path.Combine(Path.GetTempPath(), "aso-pruebas", Guid.NewGuid().ToString("N"));
         try
         {
+            var fuente = new SqlVentaDataSource();
+            var factura = fuente.Add(new Venta { Numero = "VTA-RESPALDO-FISCAL", NumeroFiscal = "F-RESPALDO" });
+            var original = "%PDF-1.4\n%%EOF"u8.ToArray();
+            fuente.ArchivarOriginal(new OriginalFiscal
+            {
+                VentaId = factura.Id, Contenido = original, Extension = ".pdf", ArchivadoEl = DateTime.Now
+            });
             var ruta = Path.Combine(carpeta, "exportacion.zip");
             new SqlRespaldoDataSource().ExportacionPortable(ruta, "pruebas");
 
@@ -476,6 +525,10 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
             using var db = new AsoAdminisDbContext();
             Assert.Equal(db.Proveedores.IgnoreQueryFilters().Count(), tablas.GetProperty("Proveedores").GetInt32());
             Assert.Contains(zip.Entries, e => e.FullName == "tablas/Ventas.json");
+            using var originales = System.Text.Json.JsonDocument.Parse(zip.GetEntry("tablas/OriginalesFiscales.json")!.Open());
+            var archivado = Assert.Single(originales.RootElement.EnumerateArray(),
+                o => o.GetProperty("VentaId").GetInt32() == factura.Id);
+            Assert.Equal(original, archivado.GetProperty("Contenido").GetBytesFromBase64());
             Assert.Contains(zip.Entries, e => e.FullName == "tablas/RegistrosAuditoria.json");
             Assert.Contains(zip.Entries, e => e.FullName == "tablas/GastosVarios.json");
             Assert.Contains(zip.Entries, e => e.FullName == "tablas/FotosArticulos.json");
@@ -752,7 +805,7 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
         };
         editor.GuardarCommand.Execute(null);
         Assert.Null(editor.Confirmada);
-        Assert.Equal("La inicial debe ser menor que el total de la factura.", editor.ErrorValidacion);
+        Assert.Equal("La inicial debe ser menor que el total de la venta.", editor.ErrorValidacion);
         Assert.Equal(0, dialogo.Confirmaciones);
         editor.Inicial = "100";
         Assert.Equal(300m, decimal.Parse(editor.Financiado));
@@ -772,7 +825,7 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
         Assert.Throws<InvalidOperationException>(() => servicio.ConfirmarOrdenCashea(editor.Confirmada!, 100m, 300m));
 
         emisor.Fallo = new ASO_ADMINIS.Desktop.Services.Fiscal.EmisorFiscalException("Emisión rechazada");
-        Assert.Throws<InvalidOperationException>(() => servicio.EmitirOrdenCashea(orden.Numero, 1));
+        Assert.ThrowsAny<InvalidOperationException>(() => servicio.EmitirOrdenCashea(orden.Numero, 1));
         Assert.Equal(EstadoOrdenCashea.InicialConfirmada, ordenes.GetById(orden.Id)!.Estado);
         emisor.Fallo = new ASO_ADMINIS.Desktop.Services.Fiscal.EmisionInciertaException("Respuesta incierta de prueba");
         Assert.Throws<EmitidoSinGuardarException>(() => servicio.EmitirOrdenCashea(orden.Numero, 1));
@@ -1207,7 +1260,7 @@ public sealed class IntegracionSqlTests(BaseTemporal bd) : IDisposable
         public ASO_ADMINIS.Desktop.Services.Fiscal.EstadoEmisor ProbarConexion() => new(true, "Disponible", "SIM-JOR");
         public ASO_ADMINIS.Desktop.Services.Fiscal.ResultadoFiscal Emitir(Venta documento, Organizacion emisor) =>
             throw new NotSupportedException();
-        public void TransmitirContingencia(Venta documento, Organizacion emisor) => throw new NotSupportedException();
+        public string TransmitirContingencia(Venta documento, Organizacion emisor, ASO_ADMINIS.Desktop.Services.Fiscal.ArchivoFiscalRecibido? escaneo = null) => throw new NotSupportedException();
         public ASO_ADMINIS.Desktop.Services.Fiscal.ResumenFiscal ReporteX(string caja) =>
             new(0, ahora(), 1, 50, 0, 0, 0, 0, 0, 0, 0, 50);
         public ASO_ADMINIS.Desktop.Services.Fiscal.ResumenFiscal ReporteZ(string caja)

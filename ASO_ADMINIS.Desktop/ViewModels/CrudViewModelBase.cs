@@ -31,15 +31,17 @@ public abstract class CrudViewModelBase<T, TId> : ViewModelBase where T : IEntid
 
     protected CrudViewModelBase(ICrudDataSource<T, TId> source,
                                 IServicioDialogo? dialogo = null,
-                                ISesionActual? sesion = null)
+                                ISesionActual? sesion = null,
+                                bool cargarListadoCompleto = true)
     {
         _source = source;
         _dialogo = dialogo ?? new ServicioDialogo();
         _sesion = sesion ?? SesionActual.Instancia;
 
-        Items = new ObservableCollection<T>(_source.GetAll());
+        Items = cargarListadoCompleto ? new ObservableCollection<T>(_source.GetAll()) : [];
         ItemsView = CollectionViewSource.GetDefaultView(Items);
-        ItemsView.Filter = FiltrarItem;
+        if (cargarListadoCompleto)
+            ItemsView.Filter = FiltrarItem;
 
         AgregarCommand = new RelayCommand(Agregar, () => _sesion.Puede($"{ModuloPermiso}.Crear"));
         EditarCommand = new RelayCommand(Editar, () => SelectedItem is { } e && PuedeEditar(e) && _sesion.Puede($"{ModuloPermiso}.Editar"));
@@ -62,8 +64,10 @@ public abstract class CrudViewModelBase<T, TId> : ViewModelBase where T : IEntid
     public string TextoBusqueda
     {
         get => _textoBusqueda;
-        set { if (SetProperty(ref _textoBusqueda, value)) ItemsView.Refresh(); }
+        set { if (SetProperty(ref _textoBusqueda, value)) AlCambiarBusqueda(); }
     }
+
+    protected virtual void AlCambiarBusqueda() => ItemsView.Refresh();
 
     public ICommand AgregarCommand { get; }
     public ICommand EditarCommand { get; }
@@ -234,6 +238,13 @@ public abstract class CrudViewModelBase<T, TId> : ViewModelBase where T : IEntid
     /// <summary>Deja apuntado qué fila reseleccionar; lo usan las pantallas con transiciones.</summary>
     protected void SeleccionarTrasRecargar(TId id) => _idASeleccionar = id;
 
+    protected object? ConsumirSeleccionSolicitada()
+    {
+        var id = _idASeleccionar;
+        _idASeleccionar = null;
+        return id;
+    }
+
     /// <summary>
     /// Relee el listado.
     ///
@@ -244,11 +255,14 @@ public abstract class CrudViewModelBase<T, TId> : ViewModelBase where T : IEntid
     /// </summary>
     public virtual void Recargar()
     {
-        var idBuscado = _idASeleccionar ?? (SelectedItem is { } actual ? (object?)actual.Id : null);
-        _idASeleccionar = null;
+        var idBuscado = ConsumirSeleccionSolicitada() ?? (SelectedItem is { } actual ? (object?)actual.Id : null);
+        CargarItems(_source.GetAll(), idBuscado);
+    }
 
+    protected void CargarItems(IEnumerable<T> documentos, object? idBuscado)
+    {
         Items.Clear();
-        foreach (var item in _source.GetAll())
+        foreach (var item in documentos)
             Items.Add(item);
 
         // El refresco va ANTES de reseleccionar: re-aplica el filtro y puede mover el elemento

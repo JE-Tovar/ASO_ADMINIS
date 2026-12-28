@@ -37,11 +37,12 @@
 
           <WrapPanel Grid.Row="0" Grid.Column="0" VerticalAlignment="Center">
             <controls:SearchBox Width="280" Margin="0,0,12,0" VerticalAlignment="Center"
-                                Texto="{Binding TextoBusqueda, Mode=TwoWay}" />
+                                Texto="{Binding TextoBusqueda, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Delay=250}" />
 
-            <controls:FiltroDropdown Style="{StaticResource FiltroDropdownStyle}" SelectedIndex="0"
-                                     Margin="0,0,12,0" VerticalAlignment="Center"
-                                     Command="{Binding CambiarFiltroCommand}">
+            <controls:FiltroDropdown Style="{StaticResource FiltroDropdownStyle}" SelectedValuePath="Content"
+                                     SelectedValue="{Binding Filtro, Mode=TwoWay}"
+                                     Margin="0,0,12,0" VerticalAlignment="Center">
+              <ComboBoxItem Content="Hoy" />
               <ComboBoxItem Content="Todos" />
               <ComboBoxItem Content="Facturas" />
               <ComboBoxItem Content="Órdenes de entrega" />
@@ -71,6 +72,10 @@
                     ToolTip="Registrar el comprobante de retención que entregó el cliente por la factura seleccionada"
                     Command="{Binding RetencionCommand}" />
             <Button Content="Reembolsos" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ReembolsosCommand}" />
+            <Button Content="Expediente de contingencia" Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding ExpedienteContingenciaCommand}" />
+            <Button Content="Exportar contingencias" Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding ExportarContingenciaCommand}" />
             <Button Content="Transmitir pendientes" Style="{StaticResource SecondaryButtonStyle}"
                     ToolTip="Envía al emisor fiscal los documentos hechos en papel de contingencia"
                     Command="{Binding TransmitirCommand}" />
@@ -86,9 +91,13 @@
 
       <Border Grid.Row="1" Style="{StaticResource SectionCardStyle}" Padding="0">
         <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
           <DataGrid x:Name="TablaVentas" controls:DobleClicFila.Comando="{Binding AbrirCommand}"
                     Style="{StaticResource DataGridStyle}"
-                    ItemsSource="{Binding ItemsView}"
+                    ItemsSource="{Binding ItemsView}" CanUserSortColumns="False"
                     SelectedItem="{Binding SelectedItem}">
             <DataGrid.Columns>
               <controls:ColumnaTexto Header="Tipo" Binding="{Binding TipoCorto}" Width="6*" MinWidth="44" />
@@ -115,8 +124,18 @@
 
           <controls:EmptyState Icono="{x:Static controls:Iconos.Ventas}"
                                Titulo="No hay documentos"
-                               Detalle="Emite la primera factura de un artículo con existencia en el almacén."
+                               Detalle="Cambia el filtro o el texto de búsqueda para consultar otros documentos."
                                Visibility="{Binding HasItems, ElementName=TablaVentas, Converter={StaticResource SinItemsAVis}}" />
+          <DockPanel Grid.Row="1" Margin="12,8"
+                     Visibility="{Binding HasItems, ElementName=TablaVentas, Converter={StaticResource BoolToVis}}">
+            <WrapPanel DockPanel.Dock="Right">
+              <Button Content="Anterior" Style="{StaticResource SecondaryButtonStyle}"
+                      Command="{Binding PaginaAnteriorCommand}" Margin="0,0,8,0" />
+              <Button Content="Siguiente" Style="{StaticResource SecondaryButtonStyle}"
+                      Command="{Binding PaginaSiguienteCommand}" />
+            </WrapPanel>
+            <TextBlock Text="{Binding RangoPaginaTexto}" VerticalAlignment="Center" />
+          </DockPanel>
         </Grid>
       </Border>
     </Grid>

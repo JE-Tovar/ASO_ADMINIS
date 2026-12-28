@@ -41,6 +41,8 @@ public sealed class DatosOrganizacionViewModel : ViewModelBase
             _rif = organizacion.Rif;
             _direccionFiscal = organizacion.DireccionFiscal;
             _telefono = organizacion.Telefono;
+            CondicionFrenteAlIva = organizacion.CondicionFrenteAlIva;
+            MedioFiscalPrincipal = organizacion.MedioFiscalPrincipal;
             _contribuyenteEspecial = organizacion.ContribuyenteEspecial;
             _ivaGeneral = organizacion.IvaGeneral.ToString("0.##");
             _ivaReducida = organizacion.IvaReducida.ToString("0.##");
@@ -194,6 +196,21 @@ public sealed class DatosOrganizacionViewModel : ViewModelBase
     }
 
     private bool _contribuyenteEspecial;
+    public CondicionIva CondicionFrenteAlIva { get; set; }
+    public MedioFiscal MedioFiscalPrincipal { get; set; }
+    public IReadOnlyList<OpcionPerfil<CondicionIva>> CondicionesIva { get; } =
+    [
+        new(CondicionIva.PorConfirmar, "Por confirmar"), new(CondicionIva.Ordinario, "Ordinario"),
+        new(CondicionIva.Formal, "Formal"), new(CondicionIva.NoSujeto, "No sujeto")
+    ];
+    public IReadOnlyList<OpcionPerfil<MedioFiscal>> MediosFiscales { get; } =
+    [
+        new(MedioFiscal.SinConfirmar, "Por confirmar"), new(MedioFiscal.MaquinaFiscal, "Máquina fiscal"),
+        new(MedioFiscal.ImprentaDigital, "Imprenta digital"), new(MedioFiscal.PortalSeniat, "Portal del SENIAT")
+    ];
+    public sealed record OpcionPerfil<T>(T Valor, string Texto);
+
+
     public bool ContribuyenteEspecial
     {
         get => _contribuyenteEspecial;
@@ -273,6 +290,8 @@ public sealed class DatosOrganizacionViewModel : ViewModelBase
         actualizado.Rif = Services.Rif.Normalizar(Rif) ?? string.Empty;
         actualizado.DireccionFiscal = DireccionFiscal.Trim();
         actualizado.Telefono = Telefono.Trim();
+        actualizado.CondicionFrenteAlIva = CondicionFrenteAlIva;
+        actualizado.MedioFiscalPrincipal = MedioFiscalPrincipal;
         actualizado.ContribuyenteEspecial = ContribuyenteEspecial;
         actualizado.IvaGeneral = ivaGeneral;
         actualizado.IvaReducida = ivaReducida;

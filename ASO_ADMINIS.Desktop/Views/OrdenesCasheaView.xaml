@@ -13,6 +13,7 @@
         <controls:ColumnaTexto Header="Estado" Binding="{Binding EstadoTexto}" Width="2*" />
       </DataGrid.Columns>
     </DataGrid>
+    <TextBlock Text="{Binding EntregaTexto}" TextWrapping="Wrap" />
     <controls:FormField Etiqueta="Número fiscal" Margin="0,12,0,0"
                         Visibility="{Binding ParaVincular, Converter={StaticResource BoolToVis}}">
       <DockPanel>

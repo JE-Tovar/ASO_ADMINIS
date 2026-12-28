@@ -158,7 +158,7 @@ public sealed class TesoreriaService(
             .ToDictionary(o => o.FacturaId!.Value, o => o.ConfirmadaEl);
         foreach (var factura in ventasComerciales.Values)
         {
-            foreach (var pago in factura.Pagos.Where(p => p.Id > 0 && EsPagoBancario(p.Metodo)))
+            foreach (var pago in factura.PagosDelDocumento.Where(p => p.Id > 0 && EsPagoBancario(p.Metodo)))
             {
                 var turno = TurnoDe(OrigenFondos.PagoFactura, pago.Id, factura.TurnoId);
                 yield return new FondoPendiente(OrigenFondos.PagoFactura, pago.Id,
@@ -276,7 +276,7 @@ public sealed class TesoreriaService(
                 return linea;
 
             var metodo = entrega.Moneda == MonedaGasto.Bs ? MetodoPago.EfectivoBs : MetodoPago.EfectivoDivisa;
-            var documentos = ventasDeTurno.Where(v => v.TurnoId == entrega.TurnoId && v.Pagos.Any(p => p.Metodo == metodo))
+            var documentos = ventasDeTurno.Where(v => v.TurnoId == entrega.TurnoId && v.PagosDelDocumento.Any(p => p.Metodo == metodo))
                 .Select(v => $"{v.TipoTexto} {v.NumeroComercial}")
                 .Concat(cobros.GetByTurno(entrega.TurnoId).Where(c => c.Vigente && c.Metodo == metodo)
                     .Select(c => $"Recibo {c.Numero}"));

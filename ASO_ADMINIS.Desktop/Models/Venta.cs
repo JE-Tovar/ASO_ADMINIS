@@ -93,7 +93,7 @@ public class Venta : IEntidad<int>, IDeOrganizacion
     /// <summary>Turno en que se emitió la factura. Nulo en notas, en lo histórico y en lo anterior a los turnos.</summary>
     public int? TurnoId { get; set; }
 
-    // ---- Documento afectado (solo notas de crédito y débito) ----
+    // ---- Documento de origen (factura corregida u orden de entrega facturada) ----
 
     public int? DocumentoAfectadoId { get; set; }
     public string DocumentoAfectadoNumero { get; set; } = string.Empty;  // n° fiscal, snapshot
@@ -125,6 +125,7 @@ public class Venta : IEntidad<int>, IDeOrganizacion
     public string MotivoCortesia { get; set; } = string.Empty;
     public DateTime? CreditoAutorizadoFecha { get; set; }
     public DateTime? CortesiaAutorizadaFecha { get; set; }
+    internal (decimal Total, decimal Iva, decimal Igtf)? ImportesConfirmados { get; set; }
     internal Guid BorradorId { get; } = Guid.NewGuid();
     internal Dictionary<ASO_ADMINIS.Desktop.Services.AccionProtegidaVenta, ASO_ADMINIS.Desktop.Services.AprobacionVenta> Aprobaciones { get; private set; } = [];
     public bool EsCortesiaCompleta => Lineas.Count > 0 && Lineas.All(l => l.EsCortesia);
@@ -134,6 +135,11 @@ public class Venta : IEntidad<int>, IDeOrganizacion
 
     public List<VentaLinea> Lineas { get; set; } = [];
     public List<VentaPago> Pagos { get; set; } = [];
+    public IEnumerable<VentaPago> PagosDelDocumento => Pagos.Where(p => !p.RegistradoEnOrdenEntrega);
+    public bool FacturaDeOrdenEntrega => Tipo == TipoDocumentoVenta.Factura && DocumentoAfectadoId.HasValue;
+    public decimal VueltoDelDocumento => FacturaDeOrdenEntrega ? 0m : Vuelto;
+    public decimal TotalComercialDelDocumento => FacturaDeOrdenEntrega ? Total - (Pagos.Where(p => p.RegistradoEnOrdenEntrega)
+        .Sum(p => p.MontoBs) - Vuelto) : Total;
 
     // ---- Totales en Bs (snapshot, los calcula CalculoFiscal) ----
 
@@ -178,15 +184,28 @@ public class Venta : IEntidad<int>, IDeOrganizacion
     /// simulador), si devolvió uno. Ruta del archivo en la PC que emitió.
     /// </summary>
     public string DocumentoRuta { get; set; } = string.Empty;
+    public string FichaFiscalJson { get; set; } = string.Empty;
+    public string ReferenciaFiscalJson { get; set; } = string.Empty;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public FichaEmisionFiscal? FichaFiscal => string.IsNullOrEmpty(FichaFiscalJson) ? null :
+        System.Text.Json.JsonSerializer.Deserialize<FichaEmisionFiscal>(FichaFiscalJson);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ReferenciaFiscal? ReferenciaFiscal => string.IsNullOrEmpty(ReferenciaFiscalJson) ? null :
+        System.Text.Json.JsonSerializer.Deserialize<ReferenciaFiscal>(ReferenciaFiscalJson);
 
     /// <summary>Reporte Z que lo incluyó (solo con máquina fiscal); lo estampa el cierre.</summary>
     public int? NumeroZ { get; set; }
 
     /// <summary>Registrado en papel de contingencia.</summary>
     public bool EnContingencia { get; set; }
+    public string MotivoContingencia { get; set; } = string.Empty;
 
     /// <summary>Cuándo se transmitió al emisor un documento de contingencia.</summary>
     public DateTime? FechaTransmision { get; set; }
+    public DateTime? FinContingencia { get; set; }
+    public string ConstanciaContingencia { get; set; } = string.Empty;
 
     /// <summary>
     /// Venta anterior al documento fiscal (cuando Ventas era de una sola línea, sin IVA ni emisor).
@@ -370,6 +389,8 @@ public class VentaLinea
 /// <summary>Un medio de pago de la factura (puede haber varios: pago mixto).</summary>
 public class VentaPago
 {
+    public bool RegistradoEnOrdenEntrega { get; set; }
+
     public int Id { get; set; }
     public MetodoPago Metodo { get; set; }
     public int? CuentaBancariaId { get; set; }

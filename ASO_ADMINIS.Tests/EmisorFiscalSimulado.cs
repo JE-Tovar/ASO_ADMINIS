@@ -43,6 +43,8 @@ public sealed class EmisorFiscalSimulado : IEmisorFiscal
         _carpetaDocumentos = Path.Combine(raiz, "documentos");
     }
 
+    public bool PermiteReportarContingencia => true;
+
     public string Nombre => _comoMaquina ? "Simulador de máquina fiscal" : "Simulador de imprenta digital";
     public bool TieneReportesXZ => _comoMaquina;
     public bool EsFiscal => false;
@@ -95,7 +97,7 @@ public sealed class EmisorFiscalSimulado : IEmisorFiscal
         ? new EstadoEmisor(false, "El emisor no responde (simulación de falla).")
         : new EstadoEmisor(true, $"{Nombre} listo. SIN VALOR FISCAL: es un simulador.", Serial);
 
-    public void TransmitirContingencia(Venta documento, Organizacion emisor)
+    public string TransmitirContingencia(Venta documento, Organizacion emisor, ArchivoFiscalRecibido? escaneo = null)
     {
         if (_fallar)
             throw new EmisorFiscalException("El emisor fiscal sigue sin responder (simulación de falla).");
@@ -106,6 +108,7 @@ public sealed class EmisorFiscalSimulado : IEmisorFiscal
 
         EscribirDocumento(documento, emisor,
             new ResultadoFiscal(documento.NumeroFiscal, documento.NumeroControl, "CONTINGENCIA", documento.Fecha, null));
+        return $"PRUEBA-{documento.NumeroControl}";
     }
 
     public ResumenFiscal ReporteX(string caja) => Resumen(LeerEstado(), DateTime.Now);

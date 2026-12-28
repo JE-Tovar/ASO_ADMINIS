@@ -33,8 +33,10 @@ public abstract class DetalleViewModelBase<T>(T documento) : CrudEditorViewModel
 }
 
 /// <summary>Factura, nota de crédito o nota de débito, entera: cliente, renglones, IVA y pagos.</summary>
-public sealed class VentaDetalleViewModel(Venta venta) : DetalleViewModelBase<Venta>(venta)
+public sealed class VentaDetalleViewModel(Venta venta, Services.IVentaDataSource? fuente = null) : DetalleViewModelBase<Venta>(venta)
 {
+    private readonly OriginalFiscal? _original = fuente?.ObtenerOriginal(venta.Id);
+
     public override string Titulo => string.IsNullOrWhiteSpace(Documento.NumeroFiscal)
         ? $"{Documento.TipoTexto} {Documento.Numero}"
         : $"{Documento.TipoTexto} N° {Documento.NumeroFiscal}";
@@ -115,13 +117,53 @@ public sealed class VentaDetalleViewModel(Venta venta) : DetalleViewModelBase<Ve
     public string NumeroZTexto => Documento.NumeroZ?.ToString() ?? string.Empty;
 
     /// <summary>El documento que devolvió el emisor (PDF de la imprenta digital…), si está en esta PC.</summary>
-    public bool TieneDocumento => !string.IsNullOrWhiteSpace(Documento.DocumentoRuta) && System.IO.File.Exists(Documento.DocumentoRuta);
+    public bool TieneOriginal => _original is not null;
+    public bool TieneDocumento => TieneOriginal ||
+        !string.IsNullOrWhiteSpace(Documento.DocumentoRuta) && System.IO.File.Exists(Documento.DocumentoRuta);
+
+    public string EmisorHistorico => Documento.FichaFiscal is { } ficha
+        ? $"{ficha.RazonSocial} · {ficha.Rif} · {ficha.Direccion}" : string.Empty;
+
+    public System.Windows.Input.ICommand DescargarOriginalCommand => new RelayCommand(() =>
+    {
+        if (_original is not { } original)
+            return;
+        var selector = new Microsoft.Win32.SaveFileDialog
+        {
+            FileName = "original-fiscal" + original.Extension,
+            Filter = original.Extension == ".pdf" ? "Original PDF (*.pdf)|*.pdf" : "Original XML (*.xml)|*.xml"
+        };
+        if (selector.ShowDialog() == true)
+            GuardarOriginal(original, selector.FileName);
+    }, () => TieneOriginal);
+
+    private static bool GuardarOriginal(OriginalFiscal original, string ruta)
+    {
+        try
+        {
+            System.IO.File.WriteAllBytes(ruta, original.Contenido);
+            return true;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            new Services.ServicioDialogo().Informar("Original fiscal", ex.Message);
+            return false;
+        }
+    }
 
     public System.Windows.Input.ICommand AbrirDocumentoCommand => new RelayCommand(() =>
     {
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Documento.DocumentoRuta) { UseShellExecute = true });
+            var ruta = Documento.DocumentoRuta;
+            if (_original is { } original)
+            {
+                ruta = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                    $"aso-original-{Guid.NewGuid():N}{original.Extension}");
+                if (!GuardarOriginal(original, ruta))
+                    return;
+            }
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ruta) { UseShellExecute = true });
         }
         catch (Exception ex)
         {

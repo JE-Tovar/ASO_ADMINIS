@@ -19,6 +19,26 @@ public static class DiarioFiscal
     internal static string Carpeta { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ASO Adminis");
 
+    internal static string? ResguardarOriginal(Fiscal.ArchivoFiscalRecibido? original)
+    {
+        if (original is null)
+            return null;
+        try
+        {
+            var carpeta = Path.Combine(Carpeta, "originales-por-conciliar");
+            Directory.CreateDirectory(carpeta);
+            var extension = original.Extension is ".pdf" or ".xml" ? original.Extension : ".bin";
+            var ruta = Path.Combine(carpeta, $"{Guid.NewGuid():N}{extension}");
+            File.WriteAllBytes(ruta, original.Contenido);
+            return ruta;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Registro.Error(ex, "No se pudo resguardar el original fiscal de una emisión por conciliar");
+            return null;
+        }
+    }
+
     public static void Anotar(string tipo, object datos, Exception ex)
     {
         // También al registro técnico: es lo primero que se mira en soporte, y el diario puede

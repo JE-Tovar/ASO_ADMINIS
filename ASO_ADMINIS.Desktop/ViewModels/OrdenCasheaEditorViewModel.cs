@@ -44,8 +44,7 @@ public sealed class OrdenCasheaEditorViewModel : CrudEditorViewModelBase
     public string Cliente => $"{_borrador.ClienteNombre} · {_borrador.ClienteRif}".Trim(' ', '·');
     public string Caja => _ventas.CajaCashea;
     public string Tasa => $"Bs. {_borrador.TasaCambioUsada:N4} por US$";
-    public string AvisoEmisor => _ventas.Emisor.EsFiscal ? string.Empty :
-        "Emisor simulado. Use esta ventana solo para pruebas, sin cobrar en el Portal de Aliados.";
+    public string AvisoEmisor => _borrador.TipoTexto;
     public string Numero { get; set; } = string.Empty;
     internal Venta? Confirmada { get; private set; }
     public ObservableCollection<PagoVentaEditorViewModel> Pagos { get; } = [];
@@ -155,7 +154,7 @@ public sealed class OrdenCasheaEditorViewModel : CrudEditorViewModelBase
             var financiado = venta.Pagos[^1].MontoBs;
             if (financiado <= 0m)
             {
-                error = "La inicial debe ser menor que el total de la factura.";
+                error = "La inicial debe ser menor que el total de la venta.";
                 return false;
             }
             var inicial = LeerMonto(Inicial);

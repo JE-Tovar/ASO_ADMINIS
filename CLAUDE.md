@@ -425,7 +425,7 @@ digitales** y las **máquinas fiscales** con autorización previa. El papel qued
   `TransmitirContingencia`, `ReporteX`/`ReporteZ`, `TieneReportesXZ`, `EsFiscal`).
   - **Elección:** se hace en `appsettings(.local).json`, en la sección `EmisorFiscal` (`Tipo`,
     `Modo`, `Fallar`), a través de `EmisoresFiscales.Crear`.
-  - **Implementación disponible:** hoy solo **`EmisorFiscalSimulado`**.
+  - **Implementación disponible:** la instalación queda sin emisor hasta configurar un conector real. El simulador está en el proyecto de pruebas.
     - Puede portarse como máquina (con X/Z) o como imprenta digital.
     - Lleva sus correlativos en `%AppData%\ASO Adminis\emisor-simulado.json` y escribe cada
       documento en `...\documentos\`, marcado **SIN VALOR FISCAL**.
@@ -848,6 +848,8 @@ repartidas entre «PROVISIONAL», «Próximo paso sugerido» y el plan empresari
 
 ### Alcance y fuentes de la revisión fiscal
 
+La [matriz y guía fiscal](DOCUMENTACION_FISCAL.md) registra la implementación actual y la evidencia requerida por instalación. Usar sus estados para conciliar esta lista con los cambios del repositorio.
+
 Es una revisión técnica estática, no una certificación legal. Fuentes consultadas:
 [PA SNAT/2011/00071](https://tributos.ivecofi.net/informacion/legislacion/providencias/pa-2011-71),
 [PA SNAT/2024/000102](https://tributos.ivecofi.net/informacion/legislacion/providencias/pa-2024-102)
@@ -895,31 +897,20 @@ revisión fiscal quedan también estos trabajos diferidos:
 
 ### P0 · Antes de declarar que la aplicación emite documentos fiscalmente válidos
 
-- [ ] **Elegir el medio y construir el conector real.** `EmisoresFiscales` solo crea
-  `EmisorFiscalSimulado`, con `EsFiscal = false`; sus números, controles, TXT/PDF y reportes X/Z no
-  tienen valor fiscal. Hacen falta el manual/API y un equipo o ambiente de pruebas de la máquina
-  fiscal o imprenta digital elegida. Reutilizar la base descrita en «Cómo escribir un conector fiscal».
-- [ ] **Completar el contrato y los datos del documento.** `ResultadoFiscal` solo devuelve número,
-  control, serial, fecha y ruta. Incorporar, según el medio, rango de controles y fecha de asignación,
-  razón social/RIF de la imprenta, providencia y fecha de autorización, y mención de la providencia
-  aplicable. La hora fiscal debe incluir segundos: el `HH:mm` del simulador o de la copia no basta.
-- [ ] **Recibir, entregar, consultar y resguardar el original fiscal.** Hoy solo hay una copia marcada
-  NO FISCAL y un `.txt` del simulador en `%AppData%`. La venta no conserva snapshot del emisor, la
-  copia usa la organización actual y `DocumentoRuta` puede ser local a una caja. Guardar el original
-  inalterable con acceso, respaldo y retención según el medio (diez años en el régimen digital de la
-  000102); una copia regenerada no lo sustituye.
-- [ ] **Completar notas de crédito/débito.** La referencia actual solo guarda Id, número y fecha de la
-  factura. Agregar monto y control/serial original según el medio (00071, arts. 23-24); la 00093,
-  arts. 12-13, exigirá fecha, número correlativo, control y monto y que la nota salga por el **mismo
-  medio** de la factura. Hoy se usa el emisor configurado al emitir la nota, sin enrutar por el original.
-- [ ] **Cerrar el expediente de contingencia.** Solo se registran facturas en papel, no NC/ND. Hay
-  talonario y transmisión manual, pero faltan registro y resguardo completos, notificaciones, relación
-  descargable, constancia y alerta de plazo. La 00093, art. 7, exigirá registrar todos los documentos
-  y remitirlos al día siguiente en PDF a la imprenta digital o mediante la API del SENIAT.
-- [ ] **Modelar la condición frente al IVA.** La organización ya tiene datos fiscales, condición de
-  contribuyente especial y alícuotas, pero no la condición ordinario/formal/no sujeto ni las leyendas
-  correspondientes. Desde la 00093 incluir «Contribuyentes Formales del IVA» en los casos exentos o
-  exonerados que correspondan.
+- [ ] **Elegir, construir y validar el conector real.** El simulador vive en pruebas. ASO abre
+  el portal del SENIAT y permite copiar datos para captura manual. La emisión integrada y la
+  entrega automatizada dependen del medio autorizado, su documentación y el acceso de pruebas.
+- [x] **Contrato y datos del documento.** Se archivan los datos del emisor al momento de emitir,
+  la hora con segundos y la información del canal y de imprenta que devuelva el conector.
+- [x] **Consulta y archivo de originales.** El original recibido se archiva en la base y se
+  puede consultar y descargar. Queda pendiente ensayar el respaldo y la recuperación con datos reales.
+- [x] **Referencias fiscales en notas.** Se conserva fecha, folio, control, serial y monto de
+  la factura afectada. El canal original debe estar disponible o conciliado antes de emitir.
+- [x] **Expediente de contingencia.** Facturas y notas de papel admiten escaneo, fecha de
+  recuperación, relación CSV, alerta de plazo y constancia. La transmisión automática depende
+  del canal. Validar el expediente completo en una instalación.
+- [x] **Condición frente al IVA y medio fiscal.** Se registran por organización y se conservan
+  con la emisión. Validar las leyendas y la condición aplicable con el contador.
 - [ ] **Resolver IGTF en reversos y crédito.** Las NC no revierten IGTF. Para contribuyentes especiales,
   los cobros CxC posteriores en divisas permanecen bloqueados hasta definir y validar su tratamiento.
 - [ ] **Validar la operación completa con el proveedor y el contador.** X/Z, inalterabilidad, talonarios

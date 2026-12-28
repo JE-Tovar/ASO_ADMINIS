@@ -233,9 +233,11 @@ public sealed partial class PantallasPasoCincoTests
             AgregarPago(e, MetodoPago.Transferencia, "400", "MANUAL-PILOTO");
         });
         dialogo.TipoVenta = TipoDocumentoVenta.OrdenEntrega;
+        dialogo.AccionOde = AccionComprobanteOde.Ver;
         Pulsar(vistaVentas, "Nueva venta");
         var orden = Assert.Single(fuentesVentas.GetAll(), v => v.EsOrdenEntrega);
         Assert.StartsWith("ODE-", orden.Numero);
+        Assert.Equal(orden.Numero, dialogo.OrdenVista?.Numero);
         Assert.Empty(orden.NumeroFiscal);
         var tablaVentas = Assert.IsType<DataGrid>(vistaVentas.FindName("TablaVentas"));
         var ordenEnRegistro = Assert.Single(ventas.Items, v => v.Id == orden.Id);
@@ -376,6 +378,8 @@ public sealed partial class PantallasPasoCincoTests
         private Action<CrudEditorViewModelBase>? _preparar;
         private bool _aceptar;
         public TipoDocumentoVenta TipoVenta { get; set; } = TipoDocumentoVenta.Factura;
+        public AccionComprobanteOde AccionOde { get; set; }
+        public Venta? OrdenVista { get; private set; }
         public string UltimoAviso { get; private set; } = string.Empty;
 
         public void Preparar<T>(Action<T> preparar, bool aceptar = true) where T : CrudEditorViewModelBase
@@ -390,10 +394,33 @@ public sealed partial class PantallasPasoCincoTests
         {
             if (editor is TipoVentaEditorViewModel tipo)
             {
-                var selector = Assert.Single(Elementos<ComboBox>(RenderizarEditor(app, tipo)));
+                var selector = Assert.Single(Elementos<ComboBox>(RenderizarEditor(app, tipo)), c => c.Items.Count == 2);
                 Assert.Equal(TipoDocumentoVenta.Factura, selector.SelectedValue);
                 selector.SelectedValue = TipoVenta;
                 Assert.Equal(TipoVenta, tipo.Tipo);
+                return true;
+            }
+
+            if (editor is VentaDetalleViewModel { Documento.EsOrdenEntrega: true } detalle)
+            {
+                OrdenVista = detalle.Documento;
+                RenderizarEditor(app, detalle);
+                return false;
+            }
+
+            if (editor is CierreVentaEditorViewModel cierre)
+            {
+                var vista = RenderizarEditor(app, cierre);
+                if (cierre.OfrecerComprobante)
+                {
+                    var selector = Assert.Single(Elementos<ComboBox>(vista), c => c.Items.Count == 3);
+                    selector.SelectedValue = AccionOde;
+                    Assert.Equal(AccionOde, cierre.AccionOde);
+                }
+                bool? confirmado = null;
+                editor.SolicitarCierre += (_, aceptado) => confirmado = aceptado;
+                editor.GuardarCommand.Execute(null);
+                Assert.True(confirmado == true, editor.ErrorValidacion);
                 return true;
             }
 

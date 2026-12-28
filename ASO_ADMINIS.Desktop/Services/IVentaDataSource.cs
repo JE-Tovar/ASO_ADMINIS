@@ -8,8 +8,14 @@ namespace ASO_ADMINIS.Desktop.Services;
 /// </summary>
 public interface IVentaDataSource : ICrudDataSource<Venta, int>
 {
+    PaginaRegistroVentas ConsultarRegistro(FiltroRegistroVentas filtro, int pagina, int? documento = null);
+    ResumenRegistroVentas ResumirRegistro(AmbitoRegistroVentas ambito, DateTime hoy);
+
     /// <summary>Un documento de contingencia ya transmitido al emisor fiscal.</summary>
-    void MarcarTransmitido(int id, DateTime cuando);
+    void MarcarTransmitido(int id, DateTime cuando, string constancia = "");
+    void RegistrarFinContingencia(int id, DateTime fecha);
+    void ArchivarOriginal(OriginalFiscal archivo);
+    OriginalFiscal? ObtenerOriginal(int ventaId);
 
     /// <summary>Estampa el reporte Z en los documentos que cerró (solo los que aún no tenían).</summary>
     void EstamparZ(IReadOnlyCollection<int> ids, int numeroZ);

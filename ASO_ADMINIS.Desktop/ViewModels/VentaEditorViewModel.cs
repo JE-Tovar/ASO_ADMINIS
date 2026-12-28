@@ -86,7 +86,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         CreditoYCortesiasCommand = new RelayCommand(() => MostrarAccion(false), () => Lineas.Count > 0);
         AplicarDescuentosCommand = new RelayCommand(() => MostrarAccion(true), () => Lineas.Count > 0 && !EsCortesiaCompleta);
         HabilitarCasheaCommand = new RelayCommand(HabilitarCashea, () =>
-            _servicio.CasheaDisponible && PuedeEditarVenta && EsFactura && !EsCredito &&
+            _servicio.CasheaDisponible && PuedeEditarVenta && !EsCredito &&
             !EsCortesiaCompleta && Lineas.Any(l => l.ArticuloSeleccionado is not null));
 
         Pagos.Add(NuevoPago());
@@ -145,7 +145,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         CondicionSeleccionada = Condiciones.Single(c => c.Valor == resultado.CondicionPago);
         if (cambioTipo)
         {
-            foreach (var nombre in new[] { nameof(EsFactura), nameof(Titulo), nameof(TextoAccion), nameof(EmisorTexto) })
+            foreach (var nombre in new[] { nameof(EsFactura), nameof(EmisorTexto) })
                 OnPropertyChanged(nombre);
         }
         Recalcular();
@@ -159,6 +159,10 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
             _dialogos.Informar("Revise la receta", error!);
             return;
         }
+        var cierre = new CierreVentaEditorViewModel(factura, _servicio, _dialogos, paraCashea: true);
+        if (!_dialogos.MostrarEditor(cierre))
+            return;
+        factura = cierre.Vista;
         if (_editorCashea is null)
             _editorCashea = new OrdenCasheaEditorViewModel(factura, _servicio, _dialogos);
         else
@@ -175,8 +179,33 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
     }
 
     public bool EsFactura => !_original.EsOrdenEntrega;
-    public override string Titulo => EsFactura ? "Emitir factura" : "Registrar orden de entrega";
-    public override string TextoAccion => Titulo;
+    public override string Titulo => "Nueva venta";
+    public override string TextoAccion => "Cerrar venta";
+    internal CierreVentaEditorViewModel? CierreConfirmado { get; private set; }
+    internal Venta? VentaConfirmada { get; private set; }
+
+    internal bool PuedeCambiarAOrdenEntrega => _borradorCashea is null || _servicio.PuedePasarCasheaAOrden(_borradorCashea);
+
+    internal bool CambiarAOrdenEntrega()
+    {
+        if (!PuedeCambiarAOrdenEntrega)
+            return false;
+        if (_borradorCashea is not null)
+        {
+            _borradorCashea.Tipo = TipoDocumentoVenta.OrdenEntrega;
+            _servicio.Preparar(_borradorCashea);
+        }
+        CambiarTipoParaCierre(TipoDocumentoVenta.OrdenEntrega);
+        return true;
+    }
+
+    private void CambiarTipoParaCierre(TipoDocumentoVenta tipo)
+    {
+        _original.Tipo = tipo;
+        OnPropertyChanged(nameof(EsFactura));
+        OnPropertyChanged(nameof(EmisorTexto));
+        Recalcular();
+    }
     public override double AnchoEditor => Ancho.Amplio;
 
     /// <summary>Trabajo de mostrador: abre maximizada, con los renglones a todo el alto.</summary>
@@ -188,11 +217,7 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
         ? $"Tasa BCV: Bs. {_tasa:N4} por US$ · los precios son los del catálogo, en US$ sin IVA."
         : "Sin tasa de cambio registrada: no se puede facturar hasta actualizarla.";
 
-    public string EmisorTexto => EsFactura
-        ? _servicio.Emisor.EsFiscal
-            ? $"Se emitirá por: {_servicio.Emisor.Nombre}"
-            : $"Se emitirá por: {_servicio.Emisor.Nombre} — SIN VALOR FISCAL"
-        : "Orden de entrega · Sin valor fiscal";
+    public string EmisorTexto => $"Vista previa: {Venta.TextoDe(_original.Tipo)}";
 
     public sealed record OpcionCondicion(CondicionVenta Valor, string Texto);
     public IReadOnlyList<OpcionCondicion> Condiciones { get; }
@@ -834,9 +859,6 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
 
     protected override bool Validar(out string? error)
     {
-        if (_borradorCashea is not null)
-            return _servicio.Validar(_borradorCashea, out error);
-
         if (Lineas.Any(l => l.ArticuloSeleccionado is not null && !l.CantidadEsValida))
         {
             error = "Hay una cantidad que no es un número válido.";
@@ -848,8 +870,35 @@ public sealed class VentaEditorViewModel : CrudEditorViewModelBase<Venta>
             error = "Cada pago necesita su método y un monto mayor que cero.";
             return false;
         }
+        error = null;
+        VentaConfirmada = null;
+        CierreConfirmado = null;
+        var cierre = new CierreVentaEditorViewModel(ObtenerResultado(), _servicio, _dialogos);
+        if (!_dialogos.MostrarEditor(cierre))
+            return false;
+        if (_borradorCashea is not null)
+        {
+            if (!_servicio.Validar(_borradorCashea, out error))
+                return false;
+            VentaConfirmada = _borradorCashea;
+            CierreConfirmado = cierre;
+            return true;
+        }
+
         var factura = ObtenerResultado();
-        return ConfirmarPreciosRecetas(factura, out error) && _servicio.Validar(factura, out error);
+        if (!ConfirmarPreciosRecetas(factura, out error))
+            return false;
+        if (factura.Total != cierre.Vista.Total)
+        {
+            error = "El total cambió. Revíselo y vuelva a confirmar el cierre.";
+            return false;
+        }
+        if (!_servicio.Validar(factura, out error))
+            return false;
+        factura.ImportesConfirmados = (factura.Total, factura.TotalIva, factura.Igtf);
+        VentaConfirmada = factura;
+        CierreConfirmado = cierre;
+        return true;
     }
 
     public override Venta ObtenerResultado()

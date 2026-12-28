@@ -20,6 +20,7 @@ public class AsoAdminisDbContext : DbContext
     // ---- Ventas ----
     public DbSet<TasaCambio> TasasCambio { get; set; }
     public DbSet<Venta> Ventas { get; set; }
+    public DbSet<OriginalFiscal> OriginalesFiscales { get; set; }
     public DbSet<RecetaVenta> RecetasVenta { get; set; }
     public DbSet<Cliente> Clientes { get; set; }
     public DbSet<RetencionIvaRecibida> RetencionesIva { get; set; }
@@ -193,6 +194,16 @@ public class AsoAdminisDbContext : DbContext
             entity.Property(r => r.MotivoAnulacion).HasMaxLength(500);
         });
 
+        modelBuilder.Entity<OriginalFiscal>(entity =>
+        {
+            entity.ToTable("OriginalesFiscales", tabla => tabla.HasTrigger("TR_OriginalesFiscales_Inalterables"));
+            entity.HasKey(o => o.VentaId);
+            entity.Property(o => o.VentaId).ValueGeneratedNever();
+            entity.Property(o => o.Extension).HasMaxLength(4);
+            entity.HasOne<Venta>().WithOne().HasForeignKey<OriginalFiscal>(o => o.VentaId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<OrdenCashea>(entity =>
         {
             entity.ToTable("OrdenesCashea");
@@ -236,6 +247,8 @@ public class AsoAdminisDbContext : DbContext
             entity.Property(v => v.Numero).IsRequired().HasMaxLength(20);
             entity.Property(v => v.CajaCodigo).HasMaxLength(20);
             entity.Property(v => v.DocumentoAfectadoNumero).HasMaxLength(30);
+            entity.Property(v => v.MotivoContingencia).HasMaxLength(300);
+            entity.Ignore(v => v.PagosDelDocumento);
             entity.Property(v => v.Concepto).HasMaxLength(300);
             entity.Property(v => v.ClienteRif).HasMaxLength(34);
             entity.Property(v => v.ClienteNombre).HasMaxLength(200);
@@ -248,6 +261,9 @@ public class AsoAdminisDbContext : DbContext
             entity.Property(v => v.NumeroControl).HasMaxLength(30);
             entity.Property(v => v.SerialEmisor).HasMaxLength(40);
             entity.Property(v => v.DocumentoRuta).HasMaxLength(500);
+            entity.Property(v => v.ConstanciaContingencia).HasMaxLength(120);
+            entity.Ignore(v => v.FichaFiscal);
+            entity.Ignore(v => v.ReferenciaFiscal);
             entity.Property(v => v.TasaCambioUsada).HasColumnType("decimal(18,4)").IsRequired();
             entity.Property(v => v.FechaVencimientoCredito);
 
@@ -1247,6 +1263,9 @@ public class AsoAdminisDbContext : DbContext
     /// </summary>
     private void ProtegerDocumentosFiscales()
     {
+        if (ChangeTracker.Entries<OriginalFiscal>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("El original fiscal archivado es inalterable.");
+
         foreach (var e in ChangeTracker.Entries<Venta>())
         {
             if (e.State == EntityState.Deleted)
@@ -1259,7 +1278,11 @@ public class AsoAdminisDbContext : DbContext
             var cambiadas = e.Properties.Where(p => p.IsModified).Select(p => p.Metadata.Name).ToHashSet();
             cambiadas.Remove(nameof(IDeOrganizacion.OrganizacionId));
 
-            var permitidas = new[] { nameof(Venta.Estado), nameof(Venta.FechaTransmision), nameof(Venta.NumeroZ) };
+            var permitidas = new[] { nameof(Venta.Estado), nameof(Venta.FechaTransmision), nameof(Venta.NumeroZ),
+                nameof(Venta.FinContingencia), nameof(Venta.ConstanciaContingencia) };
+            var tocaExpediente = cambiadas.Overlaps([nameof(Venta.FinContingencia), nameof(Venta.ConstanciaContingencia), nameof(Venta.FechaTransmision)]);
+            var expedienteValido = !tocaExpediente || e.Entity.EnContingencia &&
+                e.OriginalValues.GetValue<EstadoVenta>(nameof(Venta.Estado)) == EstadoVenta.PendienteTransmitir;
             var prohibidas = cambiadas.Except(permitidas).ToList();
 
             var transicionValida =
@@ -1271,7 +1294,7 @@ public class AsoAdminisDbContext : DbContext
                 !cambiadas.Contains(nameof(Venta.NumeroZ))
                 || e.OriginalValues.GetValue<int?>(nameof(Venta.NumeroZ)) is null;
 
-            if (prohibidas.Count > 0 || !transicionValida || !zValido)
+            if (prohibidas.Count > 0 || !transicionValida || !zValido || !expedienteValido)
                 throw new InvalidOperationException(
                     $"El documento {e.Entity.NumeroFiscalTexto} no se puede modificar: un documento fiscal es inalterable. " +
                     "Para corregirlo, emita una nota de crédito o de débito.");

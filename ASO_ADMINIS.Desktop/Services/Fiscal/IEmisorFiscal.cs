@@ -9,9 +9,8 @@ namespace ASO_ADMINIS.Desktop.Services.Fiscal;
 ///
 /// Todo lo fiscal de Ventas habla con esta interfaz, así que cambiar de medio de emisión es
 /// escribir otra implementación y elegirla en <c>appsettings.local.json</c>
-/// (<c>"EmisorFiscal": { "Tipo": ... }</c>, ver <see cref="EmisoresFiscales"/>). Hoy existe
-/// solo <see cref="EmisorFiscalSimulado"/>; el conector real (p. ej. una máquina HKA o la API
-/// de una imprenta digital) se escribe cuando el cliente elija equipo o proveedor.
+/// (<c>"EmisorFiscal": { "Tipo": ... }</c>, ver <see cref="EmisoresFiscales"/>).
+/// Cada implementación real depende del protocolo del equipo o del proveedor seleccionado.
 /// </summary>
 public interface IEmisorFiscal
 {
@@ -21,8 +20,21 @@ public interface IEmisorFiscal
     /// <summary>True si es una máquina fiscal: tiene memoria fiscal y reportes X y Z.</summary>
     bool TieneReportesXZ { get; }
 
-    /// <summary>False si es un simulador: lo que emite NO tiene valor fiscal.</summary>
+    /// <summary>Indica si el conector entrega documentos fiscales reales.</summary>
     bool EsFiscal { get; }
+    MedioFiscal Medio => MedioFiscal.SinConfirmar;
+    string Canal => string.Empty;
+
+    // El conector valida si puede ajustar la factura en su canal fiscal y, en máquina, la referencia al equipo.
+    bool PuedeAjustar(ReferenciaFiscal referencia) =>
+        Medio != MedioFiscal.SinConfirmar && Medio == referencia.Medio &&
+        !string.IsNullOrWhiteSpace(Canal) && string.Equals(Canal, referencia.Canal, StringComparison.Ordinal);
+
+
+    bool ImprimeAlEmitir => TieneReportesXZ;
+    bool PermiteImprimirCopia => false;
+    bool PermiteReportarContingencia => false;
+    void ImprimirCopia(Venta documento) => throw new EmisorFiscalException("El emisor no admite imprimir copias.");
 
     /// <summary>
     /// Emite el documento. Dos maneras de fallar, y el conector TIENE que distinguirlas:
@@ -49,7 +61,10 @@ public interface IEmisorFiscal
     /// Registra en el emisor un documento que se hizo en papel de contingencia (art. de
     /// contingencias de la 00093). Conserva su número y control de papel.
     /// </summary>
-    void TransmitirContingencia(Venta documento, Organizacion emisor);
+    /// <remarks>El conector debe permitir repetir la consulta o el reporte con el mismo folio y control sin duplicarlo.</remarks>
+    /// <returns>Referencia del reporte confirmado, si el canal ofrece una. Máximo 120 caracteres.</returns>
+    /// <exception cref="EmisionInciertaException">El canal no confirmó el resultado del reporte.</exception>
+    string? TransmitirContingencia(Venta documento, Organizacion emisor, ArchivoFiscalRecibido? escaneo = null);
 
     /// <summary>Lectura del turno sin cerrar (reporte X). Solo si <see cref="TieneReportesXZ"/>.</summary>
     ResumenFiscal ReporteX(string caja);
@@ -64,7 +79,39 @@ public sealed record ResultadoFiscal(
     string NumeroControl,
     string SerialEmisor,
     DateTime FechaHora,
-    string? RutaDocumento);
+    string? RutaDocumento,
+    ArchivoFiscalRecibido? Original = null,
+    DatosImprentaFiscal? Imprenta = null,
+    string Providencia = "");
+
+public sealed record ArchivoFiscalRecibido(string Extension, byte[] Contenido)
+{
+    public const int MaximoBytes = 10 * 1024 * 1024;
+
+    internal void Validar()
+    {
+        if (Contenido.Length is 0 or > MaximoBytes ||
+            !(Extension == ".pdf" && Contenido.AsSpan().StartsWith("%PDF-"u8) ||
+              Extension == ".xml" && EsXml()))
+            throw new InvalidOperationException("Indique un original fiscal PDF o XML válido de hasta 10 MB.");
+    }
+
+    private bool EsXml()
+    {
+        try
+        {
+            using var flujo = new System.IO.MemoryStream(Contenido, writable: false);
+            using var lector = System.Xml.XmlReader.Create(flujo, new System.Xml.XmlReaderSettings
+            {
+                DtdProcessing = System.Xml.DtdProcessing.Prohibit,
+                XmlResolver = null
+            });
+            while (lector.Read()) { }
+            return true;
+        }
+        catch (System.Xml.XmlException) { return false; }
+    }
+}
 
 /// <summary>Totales acumulados por el emisor (reporte X o Z).</summary>
 public sealed record ResumenFiscal(

@@ -167,12 +167,42 @@
 
   <DataTemplate DataType="{x:Type vm:TipoVentaEditorViewModel}">
     <controls:FormField Etiqueta="Tipo de documento">
-      <ComboBox Style="{StaticResource FormComboBoxStyle}" SelectedValue="{Binding Tipo}"
-                SelectedValuePath="Tag">
+      <ComboBox Style="{StaticResource FormComboBoxStyle}" SelectedValue="{Binding Tipo}" SelectedValuePath="Tag">
         <ComboBoxItem Content="Factura" Tag="{x:Static models:TipoDocumentoVenta.Factura}" />
         <ComboBoxItem Content="Orden de entrega" Tag="{x:Static models:TipoDocumentoVenta.OrdenEntrega}" />
       </ComboBox>
     </controls:FormField>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:CierreVentaEditorViewModel}">
+    <StackPanel>
+      <TextBlock Text="{Binding TipoTexto}" FontWeight="SemiBold" />
+      <TextBlock Text="{Binding Resumen}" TextWrapping="Wrap" Margin="0,12" />
+      <controls:FormField Etiqueta="Documento no fiscal"
+                          Visibility="{Binding OfrecerComprobante, Converter={StaticResource BoolToVis}}">
+        <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding OpcionesOde}"
+                  DisplayMemberPath="Texto" SelectedValuePath="Valor" SelectedValue="{Binding AccionOde}" />
+      </controls:FormField>
+      <StackPanel Visibility="{Binding PideDiferencia, Converter={StaticResource BoolToVis}}">
+        <controls:FormField Etiqueta="Medio para el cobro de la diferencia">
+          <ComboBox ItemsSource="{Binding MediosDiferencia}" DisplayMemberPath="Texto"
+                    SelectedItem="{Binding MedioDiferencia}" Style="{StaticResource FormComboBoxStyle}" />
+        </controls:FormField>
+        <controls:FormField Etiqueta="Referencia del cobro, si aplica">
+          <TextBox Text="{Binding ReferenciaDiferencia}" Style="{StaticResource FormTextBoxStyle}" />
+        </controls:FormField>
+      </StackPanel>
+      <CheckBox Content="Imprimir copia de la factura" IsChecked="{Binding Imprimir}"
+                Visibility="{Binding PuedeImprimir, Converter={StaticResource BoolToVis}}" />
+      <TextBlock Text="La máquina fiscal imprimirá el original al emitir." TextWrapping="Wrap"
+                 Visibility="{Binding ImprimeAlEmitir, Converter={StaticResource BoolToVis}}" />
+      <WrapPanel Margin="0,10,0,0" Visibility="{Binding OfrecerPortal, Converter={StaticResource BoolToVis}}">
+        <Button Content="Abrir portal del SENIAT" Command="{Binding AbrirPortalCommand}"
+                Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,6" />
+        <Button Content="Copiar datos para facturar" Command="{Binding CopiarDatosCommand}"
+                Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,6" />
+      </WrapPanel>
+    </StackPanel>
   </DataTemplate>
 
   <DataTemplate DataType="{x:Type vm:OrdenCasheaEditorViewModel}">
@@ -215,6 +245,29 @@
 
   <DataTemplate DataType="{x:Type vm:NotaFiscalEditorViewModel}">
     <views:NotaFiscalEditorView />
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:ExpedienteContingenciaEditorViewModel}">
+    <StackPanel>
+      <controls:FormField Etiqueta="Fecha en que cesó la contingencia">
+        <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding FechaRecuperacion}"
+                    IsEnabled="{Binding PuedeFijarFecha}" />
+      </controls:FormField>
+      <TextBlock Text="{Binding PlazoTexto}" TextWrapping="Wrap" Margin="0,4,0,0" />
+      <Button Content="Adjuntar PDF escaneado" Command="{Binding AdjuntarEscaneoCommand}"
+              Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+      <TextBlock Text="{Binding EscaneoTexto}" TextWrapping="Wrap" />
+      <CheckBox Content="Ya reporté el documento por el canal correspondiente" Margin="0,12,0,0"
+                IsChecked="{Binding ReporteRealizado, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+      <StackPanel IsEnabled="{Binding ReporteRealizado}">
+        <controls:FormField Etiqueta="Fecha del reporte">
+          <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding FechaReporte}" />
+        </controls:FormField>
+        <controls:FormField Etiqueta="Referencia o constancia (opcional)">
+          <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Constancia}" MaxLength="120" />
+        </controls:FormField>
+      </StackPanel>
+    </StackPanel>
   </DataTemplate>
 
   <DataTemplate DataType="{x:Type vm:ContingenciaEditorViewModel}">

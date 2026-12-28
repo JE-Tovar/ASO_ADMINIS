@@ -34,7 +34,7 @@ public sealed class CierreService(IVentaDataSource ventas,
     public ResumenFiscal ReporteX(string caja)
     {
         if (!emisor.TieneReportesXZ)
-            throw new InvalidOperationException("El emisor fiscal configurado no tiene reporte X (es una imprenta digital).");
+            throw new InvalidOperationException("El emisor fiscal configurado no tiene reporte X.");
         return emisor.ReporteX(caja);
     }
 
@@ -42,8 +42,8 @@ public sealed class CierreService(IVentaDataSource ventas,
         ventas.GetAll()
             .Where(v => v.CajaCodigo == caja && v.NumeroZ is null && !v.EsHistorico && !v.EsOrdenEntrega
                         && v.Estado == EstadoVenta.Registrada
-                        && (v.SerialEmisor == serial || v.SerialEmisor == "CONTINGENCIA")
-                        && (v.FechaTransmision ?? v.Fecha).Date <= dia)
+                        && !v.EnContingencia && v.SerialEmisor == serial
+                        && v.Fecha.Date <= dia)
             .ToList();
 
     internal CierreZ RegistrarZ(string caja, string serial, ResumenFiscal z, IReadOnlyList<Venta> incluidos)
@@ -100,7 +100,7 @@ public sealed record ResumenDiario(
     {
         decimal S(Func<Venta, decimal> f) => docs.Sum(v => v.Signo * f(v));
 
-        var porMetodo = docs.SelectMany(v => v.Pagos)
+        var porMetodo = docs.SelectMany(v => v.PagosDelDocumento)
             .GroupBy(p => p.MetodoTexto)
             .Select(g => (g.Key, g.Sum(p => p.MontoBs), g.Sum(p => p.MontoDivisa)))
             .OrderByDescending(x => x.Item2)
@@ -116,7 +116,7 @@ public sealed record ResumenDiario(
             S(v => v.BaseReducida), S(v => v.IvaReducida),
             S(v => v.BaseAdicional), S(v => v.IvaAdicional),
             S(v => v.Igtf),
-            S(v => v.Total),
+            S(v => v.TotalComercialDelDocumento),
             porMetodo)
         {
             OrdenesEntrega = docs.Count(v => v.EsOrdenEntrega)

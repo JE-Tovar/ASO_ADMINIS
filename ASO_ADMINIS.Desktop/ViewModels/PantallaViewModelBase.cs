@@ -123,8 +123,9 @@ public abstract class PantallaCrudViewModel<T, TId> : CrudViewModelBase<T, TId>,
                                     Submodulo? submodulo,
                                     ICrudDataSource<T, TId> source,
                                     IServicioDialogo? dialogo = null,
-                                    ISesionActual? sesion = null)
-        : base(source, dialogo, sesion)
+                                    ISesionActual? sesion = null,
+                                    bool cargarListadoCompleto = true)
+        : base(source, dialogo, sesion, cargarListadoCompleto)
     {
         Modulo = modulo;
         Submodulo = submodulo;

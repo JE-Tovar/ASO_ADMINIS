@@ -34,6 +34,7 @@ public sealed partial class PantallasPasoCincoTests
                 editor.NumeroCuotas = "3";
                 Renderizar(new VentaEditorView { DataContext = editor }, 1440, 900);
                 ValidarDescuentoEnRegistroYDetalle();
+                ValidarFiltroDiarioDeVentas(app);
                 ValidarBotonCashea(app);
                 ValidarEdicionDeReceta(app, TipoDocumentoVenta.Factura);
                 ValidarEdicionDeReceta(app, TipoDocumentoVenta.OrdenEntrega);
@@ -56,6 +57,7 @@ public sealed partial class PantallasPasoCincoTests
                 foreach (var tipo in Enum.GetValues<OperacionVenta>())
                     RenderizarEditor(app, new OperacionVentaEditorViewModel(tipo, "F0001", 100m, [cuenta]));
                 RenderizarEditor(app, new ReglaDescuentoEditorViewModel([]));
+                ValidarCierreDeExpediente(app);
                 RenderizarEditor(app, new RevisarZEditorViewModel(new JornadaCaja
                 {
                     Dia = DateTime.Today, SerialEmisor = "SIM-Z"
@@ -244,6 +246,93 @@ public sealed partial class PantallasPasoCincoTests
             texto.Visibility == Visibility.Visible && texto.Text == "Descuento por Zelle · 5 %");
     }
 
+    private static void ValidarCierreDeExpediente(Application app)
+    {
+        var ventas = new VentasEnMemoria();
+        var servicio = Escenario.Montar(ventas).Ventas;
+        var documento = servicio.RegistrarEnContingencia(Escenario.Borrador(), "Serie A 12", "00-000012", 1);
+        var expediente = new ExpedienteContingenciaEditorViewModel(documento, servicio);
+        var vista = RenderizarEditor(app, expediente);
+        var confirmacion = Assert.Single(Elementos<CheckBox>(vista));
+        var fechaReporte = Elementos<DatePicker>(vista).Last();
+        Assert.False(fechaReporte.IsEnabled);
+
+        confirmacion.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+        Assert.True(expediente.ReporteRealizado);
+        Assert.True(fechaReporte.IsEnabled);
+
+        bool? guardado = null;
+        expediente.SolicitarCierre += (_, aceptado) => guardado = aceptado;
+        expediente.GuardarCommand.Execute(null);
+
+        Assert.True(guardado == true, expediente.ErrorValidacion);
+        Assert.Equal(EstadoVenta.Registrada, ventas.GetById(documento.Id)!.Estado);
+        Assert.Equal(DateTime.Today, ventas.GetById(documento.Id)!.FechaTransmision);
+    }
+
+    private static void ValidarFiltroDiarioDeVentas(Application app)
+    {
+        var fuente = new VentasEnMemoria();
+        var hoy = DateTime.Today;
+        fuente.Add(new Venta { Numero = "VTA-HOY", Fecha = hoy.AddHours(9), CajaId = 1 });
+        fuente.Add(new Venta { Numero = "ODE-HOY", Fecha = hoy.AddHours(10), CajaId = 1, Tipo = TipoDocumentoVenta.OrdenEntrega });
+        fuente.Add(new Venta { Numero = "VTA-AYER", Fecha = hoy.AddTicks(-1), CajaId = 1 });
+        fuente.Add(new Venta { Numero = "VTA-OTRA-CAJA", Fecha = hoy, CajaId = 2 });
+
+        var sesion = new SesionTotal { CajaActual = new Caja { Id = 1, Codigo = "CAJA-01", Activa = true } };
+        sesion.Negados.Add(Permisos.Ventas.VerTodasLasCajas);
+        var modulo = ModuloCatalogo.Modulos.Single(m => m.Clave == "Ventas");
+        var pantalla = new VentasViewModel(modulo, modulo.Submodulos.Single(s => s.Clave == "Ventas.Registro"),
+            fuente, new DialogosPiloto(app), sesion, new EmisorDePrueba());
+        var vista = new VentasView { DataContext = pantalla };
+        Renderizar(vista, 1440, 900);
+
+        var selector = Assert.Single(Elementos<ASO_ADMINIS.Desktop.Controls.FiltroDropdown>(vista));
+        string[] Numeros() => pantalla.ItemsView.Cast<Venta>().Select(v => v.Numero).OrderBy(n => n).ToArray();
+
+        Assert.Equal("Hoy", selector.SelectedValue);
+        Assert.Equal(["ODE-HOY", "VTA-HOY"], Numeros());
+
+        selector.SetCurrentValue(Selector.SelectedValueProperty, "Todos");
+        Assert.Equal(["ODE-HOY", "VTA-AYER", "VTA-HOY"], Numeros());
+        pantalla.Recargar();
+        Assert.Equal("Todos", selector.SelectedValue);
+        Assert.Equal(["ODE-HOY", "VTA-AYER", "VTA-HOY"], Numeros());
+
+        pantalla.TextoBusqueda = "AYER";
+        Assert.Equal(["VTA-AYER"], Numeros());
+        pantalla.TextoBusqueda = string.Empty;
+        selector.SetCurrentValue(Selector.SelectedValueProperty, "Hoy");
+        Assert.Equal(["ODE-HOY", "VTA-HOY"], Numeros());
+
+        for (var i = 1; i <= 51; i++)
+            fuente.Add(new Venta { Numero = $"PAG-{i:D2}", Fecha = hoy.AddHours(8), CajaId = 1, Total = 1m });
+        pantalla.Recargar();
+        Assert.Equal(50, pantalla.Items.Count);
+        Assert.Equal("1–50 de 53", pantalla.RangoPaginaTexto);
+        Assert.Equal("PAG-51", pantalla.Items[2].Numero);
+        Assert.False(pantalla.PaginaAnteriorCommand.CanExecute(null));
+
+        Pulsar(vista, "Siguiente");
+        Assert.Equal("51–53 de 53", pantalla.RangoPaginaTexto);
+        Assert.Equal(["PAG-03", "PAG-02", "PAG-01"], pantalla.Items.Select(v => v.Numero));
+        Assert.False(pantalla.PaginaSiguienteCommand.CanExecute(null));
+        Assert.Contains((51m).ToString("N2"), pantalla.Resumen);
+        pantalla.Recargar();
+        Assert.Equal("51–53 de 53", pantalla.RangoPaginaTexto);
+
+        pantalla.TextoBusqueda = "PAG-50";
+        Assert.Equal("PAG-50", Assert.Single(pantalla.Items).Numero);
+        Assert.Equal("1–1 de 1", pantalla.RangoPaginaTexto);
+
+        pantalla.TextoBusqueda = string.Empty;
+        Pulsar(vista, "Siguiente");
+        foreach (var venta in fuente.GetAll().Where(v => v.Numero.StartsWith("PAG-", StringComparison.Ordinal)).Take(4).ToList())
+            fuente.Delete(venta.Id);
+        pantalla.Recargar();
+        Assert.Equal("1–49 de 49", pantalla.RangoPaginaTexto);
+    }
+
     private static void ValidarBotonCashea(Application app)
     {
         var reglas = new FuenteEnMemoria<ReglaDescuentoPago>();
@@ -300,8 +389,8 @@ public sealed partial class PantallasPasoCincoTests
         var vistaOrden = new VentaEditorView { DataContext = orden };
         Renderizar(vistaOrden, 1440, 900);
         var botonOrden = Elementos<Button>(vistaOrden).Single(b => b.Command == orden.HabilitarCasheaCommand);
-        Assert.Equal(Visibility.Collapsed, botonOrden.Visibility);
-        Assert.False(botonOrden.Command.CanExecute(botonOrden.CommandParameter));
+        Assert.Equal(Visibility.Visible, botonOrden.Visibility);
+        Assert.True(botonOrden.Command.CanExecute(botonOrden.CommandParameter));
         RenderizarEditor(app, new OrdenesCasheaViewModel(montaje.Ventas, 1, null, dialogo));
         RenderizarEditor(app, new ConfirmacionPagoCasheaViewModel("CAS-01", 100m, 300m));
         RenderizarEditor(app, new ConfirmacionVinculoCasheaViewModel("CAS-01", "FAC-01"));

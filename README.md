@@ -101,7 +101,4 @@ pendientes" en `CLAUDE.md`. **Una sola organización trabaja por instalación.**
 La lista maestra, priorizada y con la revisión SENIAT, está en
 [CLAUDE.md](CLAUDE.md#lista-maestra-de-pendientes-actualizada-2026-12-01).
 
-El bloqueo principal para emitir documentos fiscalmente válidos es que hoy todo se genera con el
-emisor **simulado**: falta elegir la máquina fiscal o imprenta digital y desarrollar, probar y
-validar su conector real. Consumidor final, notas, contingencia, resguardo documental, IGTF y los
-demás pendientes funcionales y técnicos están detallados en esa lista.
+La aplicación prepara el flujo fiscal y conserva los documentos archivados. La emisión real depende de un medio autorizado y de completar su validación. La [matriz y guía fiscal](DOCUMENTACION_FISCAL.md) reúne el alcance, el procedimiento y la evidencia pendiente.

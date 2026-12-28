@@ -292,14 +292,10 @@ public sealed partial class VentasService
     /// Valida una factura ya preparada contra la existencia REAL del momento, no la que tenía el
     /// formulario al abrirse — mismo criterio que <c>SalidasInventarioService.Validar</c>.
     /// </summary>
-    public bool Validar(Venta factura, out string? error)
-    {
-        if (factura.EsOrdenEntrega && factura.Pagos.Any(p => p.Metodo == MetodoPago.Cashea))
-        {
-            error = "Cashea solo se admite al emitir una factura.";
-            return false;
-        }
+    public bool Validar(Venta factura, out string? error) => Validar(factura, out error, desdeOrdenEntregada: false);
 
+    private bool Validar(Venta factura, out string? error, bool desdeOrdenEntregada)
+    {
         if (!PuedeEmitir(out error))
             return false;
 
@@ -329,7 +325,7 @@ public sealed partial class VentasService
             error = "Una cortesía completa se registra sin pagos, crédito ni descuentos.";
             return false;
         }
-        if (!ValidarAprobaciones(factura, out error))
+        if (!desdeOrdenEntregada && !ValidarAprobaciones(factura, out error))
             return false;
 
         if (!factura.EsCortesiaCompleta &&
@@ -345,7 +341,7 @@ public sealed partial class VentasService
             return false;
         }
 
-        if (ErrorRecetas(factura) is { } errorReceta)
+        if (!desdeOrdenEntregada && ErrorRecetas(factura) is { } errorReceta)
         {
             error = errorReceta;
             return false;
@@ -400,7 +396,7 @@ public sealed partial class VentasService
 
         // Existencia: se suma por artículo, porque el mismo artículo puede ir en dos renglones y
         // lo que sale del almacén es la suma. Un servicio no tiene existencia.
-        foreach (var grupo in factura.Lineas.Where(l => l.ArticuloId is not null && !l.EsServicio).GroupBy(l => l.ArticuloId!.Value))
+        foreach (var grupo in factura.Lineas.Where(l => !desdeOrdenEntregada && l.ArticuloId is not null && !l.EsServicio).GroupBy(l => l.ArticuloId!.Value))
         {
             var articulo = _articulos.GetById(grupo.Key);
             if (articulo is null)
@@ -541,18 +537,28 @@ public sealed partial class VentasService
         return RegistrarVenta(borrador, TipoDocumentoVenta.Factura, usuarioId);
     }
 
-    public Venta RegistrarOrdenEntrega(Venta borrador, int usuarioId) =>
-        RegistrarVenta(borrador, TipoDocumentoVenta.OrdenEntrega, usuarioId);
+    public Venta RegistrarOrdenEntrega(Venta borrador, int usuarioId)
+    {
+        var referencia = borrador.Pagos.FirstOrDefault(p => p.Metodo == MetodoPago.Cashea)?.Referencia;
+        if (referencia is not null && _ordenesCashea is null)
+            throw new InvalidOperationException("Confirme la orden en la ventana de Cashea antes de registrar la ODE.");
+        return _ordenesCashea is not null && referencia is not null
+            ? CerrarOrdenCashea(referencia, usuarioId, TipoDocumentoVenta.OrdenEntrega, borrador)
+            : RegistrarVenta(borrador, TipoDocumentoVenta.OrdenEntrega, usuarioId);
+    }
 
     private Venta RegistrarVenta(Venta borrador, TipoDocumentoVenta tipo, int usuarioId,
-        OrdenCashea? ordenCashea = null, Action? alIntentarEmitir = null)
+        OrdenCashea? ordenCashea = null, Action? alIntentarEmitir = null,
+        Venta? ordenEntregada = null, VentaPago? diferencia = null, DatosContingencia? contingencia = null)
     {
-        if (tipo == TipoDocumentoVenta.Factura && _ordenesCashea is not null && ordenCashea is null &&
+        if (_ordenesCashea is not null && ordenCashea is null &&
             borrador.Pagos.Any(p => p.Metodo == MetodoPago.Cashea))
             throw new InvalidOperationException("Confirme la orden en la ventana de Cashea para emitir su factura.");
         if (!_sesion.Puede(Permisos.Ventas.Crear))
             throw new InvalidOperationException("No tienes permiso para registrar ventas.");
 
+        if (contingencia is not null && !_sesion.Puede(Permisos.Ventas.Contingencia))
+            throw new InvalidOperationException("No tienes permiso para registrar documentos de contingencia.");
         if (!PuedeFacturar(out var sinTurno))
             throw new InvalidOperationException(sinTurno);
 
@@ -563,23 +569,33 @@ public sealed partial class VentasService
             if (!PuedeFacturar(out var turnoCerrado))
                 throw new InvalidOperationException(turnoCerrado);
             RegistrarActividadJornada();
-            var venta = PrepararNueva(borrador, tipo, usuarioId);
-            FijarDesdeCatalogo(venta);
-            Preparar(venta);
-            ExigirImportesRecetasConfirmados(borrador, venta);
+            var venta = PrepararNueva(ordenEntregada ?? borrador, tipo, usuarioId);
+            if (ordenEntregada is null)
+            {
+                FijarDesdeCatalogo(venta);
+                Preparar(venta);
+                ExigirImportesRecetasConfirmados(borrador, venta);
+                ExigirImportesCierre(venta);
+            }
+            else
+                PrepararFacturaDeOrden(venta, ordenEntregada, diferencia);
             if (ordenCashea is not null)
             {
                 var actual = _ordenesCashea!.GetById(ordenCashea.Id);
                 if (actual?.Estado != EstadoOrdenCashea.EmisionPorRevisar || actual.IntentoEmision != ordenCashea.IntentoEmision)
                     throw new InvalidOperationException("El intento de emisión cambió. Consulte el estado en Órdenes Cashea.");
-                VerificarImportesCashea(venta, ordenCashea.InicialBs, ordenCashea.FinanciadoBs);
-                venta.CajaId = ordenCashea.CajaId;
-                venta.CajaCodigo = ordenCashea.Caja;
-                venta.TurnoId = ordenCashea.TurnoId;
+                if (ordenEntregada is null)
+                {
+                    VerificarImportesCashea(venta, ordenCashea.InicialBs, ordenCashea.FinanciadoBs);
+                    venta.CajaId = ordenCashea.CajaId;
+                    venta.CajaCodigo = ordenCashea.Caja;
+                    venta.TurnoId = ordenCashea.TurnoId;
+                }
             }
-            if (!Validar(venta, out var error))
+            if (!Validar(venta, out var error, ordenEntregada is not null))
                 throw new InvalidOperationException(error);
-            FijarAprobaciones(venta);
+            if (ordenEntregada is null)
+                FijarAprobaciones(venta);
 
             RegistrarCliente(venta);
             ExigirClientePersistidoParaCredito(venta);
@@ -587,16 +603,11 @@ public sealed partial class VentasService
 
             void RegistrarEfectos(Venta guardada)
             {
-                RegistrarSalida(guardada, usuarioId);
+                if (ordenEntregada is null)
+                    RegistrarSalida(guardada, usuarioId);
                 _cuentasPorCobrar?.CrearDesdeFactura(guardada, usuarioId);
                 if (ordenCashea is not null)
-                {
-                    ordenCashea.FacturaId = guardada.Id;
-                    ordenCashea.NumeroFiscal = guardada.NumeroFiscal;
-                    ordenCashea.Estado = EstadoOrdenCashea.FacturaPorVincular;
-                    ordenCashea.IntentoEmision = null;
-                    _ordenesCashea!.Update(ordenCashea);
-                }
+                    RegistrarDocumentoCashea(ordenCashea, guardada);
             }
 
             Venta guardada;
@@ -604,6 +615,11 @@ public sealed partial class VentasService
             {
                 venta.Numero = SiguienteNumeroVenta(PrefijoOrden);
                 guardada = _ventas.Add(venta);
+                RegistrarEfectos(guardada);
+            }
+            else if (contingencia is not null)
+            {
+                guardada = GuardarContingencia(venta, contingencia);
                 RegistrarEfectos(guardada);
             }
             else
@@ -622,60 +638,119 @@ public sealed partial class VentasService
     /// el número y el control impresos en el formato de imprenta, y queda pendiente de
     /// transmitir (<see cref="TransmitirPendientes"/>).
     /// </summary>
-    public Venta RegistrarEnContingencia(Venta borrador, string numeroDocumento, string numeroControl, int usuarioId)
+    public Venta RegistrarEnContingencia(Venta borrador, string numeroDocumento, string numeroControl, int usuarioId) =>
+        RegistrarEnContingencia(borrador, new DatosContingencia(numeroDocumento, numeroControl, DateTime.Now, ""), usuarioId);
+
+    internal Venta RegistrarEnContingencia(Venta borrador, DatosContingencia datos, int usuarioId)
     {
-        if (_ordenesCashea is not null && borrador.Pagos.Any(p => p.Metodo == MetodoPago.Cashea))
-            throw new InvalidOperationException("Retome la factura desde Órdenes Cashea cuando el emisor esté disponible.");
         if (borrador.EsOrdenEntrega)
             throw new InvalidOperationException("Las órdenes de entrega se registran directamente.");
-
+        var referencia = borrador.Pagos.FirstOrDefault(p => p.Metodo == MetodoPago.Cashea)?.Referencia;
+        if (_ordenesCashea is not null && referencia is not null)
+            return EmitirOrdenCashea(referencia, usuarioId, borrador, contingencia: datos);
         if (!_sesion.Puede(Permisos.Ventas.Contingencia))
             throw new InvalidOperationException("No tienes permiso para registrar documentos de contingencia.");
 
-        if (string.IsNullOrWhiteSpace(numeroDocumento) || string.IsNullOrWhiteSpace(numeroControl))
-            throw new InvalidOperationException("Indique el número de documento y el número de control del formato de contingencia.");
-
-        var control = numeroControl.Trim();
-
-        // Sin emisor de por medio, pero igual bajo el candado: el control repetido, la existencia
-        // y el correlativo se comprueban y se escriben sin que otra caja se cuele.
         return UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () =>
         {
-        RegistrarActividadJornada();
-        // El número tiene que ser de un talonario autorizado y activo, y no estar usado. Sin
-        // talonarios cargados no se registra nada: un número de control inventado no vale.
-        control = RangosContingencia.Resolver(control, _rangos?.GetAll() ?? [], NumerosDeControlUsados()).NumeroControl;
+            RegistrarActividadJornada();
+            var factura = PrepararNueva(borrador, TipoDocumentoVenta.Factura, usuarioId);
+            factura.Fecha = datos.Fecha;
+            if (factura.TurnoId is null && factura.Pagos.Any(p => TesoreriaService.EsPagoPunto(p.Metodo)))
+                throw new InvalidOperationException("Para registrar pagos por punto de venta en contingencia necesitas un turno abierto.");
+            FijarDesdeCatalogo(factura);
+            Preparar(factura);
+            ExigirImportesRecetasConfirmados(borrador, factura);
+            ExigirImportesCierre(factura);
+            if (!Validar(factura, out var error))
+                throw new InvalidOperationException(error);
+            FijarAprobaciones(factura);
 
-        var factura = PrepararNueva(borrador, TipoDocumentoVenta.Factura, usuarioId);
-        if (factura.TurnoId is null && factura.Pagos.Any(p => TesoreriaService.EsPagoPunto(p.Metodo)))
-            throw new InvalidOperationException("Para registrar pagos por punto de venta en contingencia necesitas un turno abierto.");
-        FijarDesdeCatalogo(factura);
-        Preparar(factura);
-        ExigirImportesRecetasConfirmados(borrador, factura);
-        if (!Validar(factura, out var error))
-            throw new InvalidOperationException(error);
-        FijarAprobaciones(factura);
+            RegistrarCliente(factura);
+            ExigirClientePersistidoParaCredito(factura);
+            ExigirLimiteCredito(factura);
+            var guardada = GuardarContingencia(factura, datos);
+            RegistrarSalida(guardada, usuarioId);
+            _cuentasPorCobrar?.CrearDesdeFactura(guardada, usuarioId);
+            foreach (var aprobacion in borrador.Aprobaciones.Values)
+                aprobacion.Consumir();
+            return guardada;
+        });
+    }
 
-        RegistrarCliente(factura);
-        ExigirClientePersistidoParaCredito(factura);
-        ExigirLimiteCredito(factura);
-        factura.NumeroFiscal = numeroDocumento.Trim();
-        factura.NumeroControl = control;
+    private static void ExigirImportesCierre(Venta venta)
+    {
+        if (venta.ImportesConfirmados is { } confirmados && confirmados != (venta.Total, venta.TotalIva, venta.Igtf))
+            throw new ImporteCierreCambioException();
+    }
+
+    internal sealed record DatosContingencia(string NumeroDocumento, string NumeroControl, DateTime Fecha, string Motivo,
+        ArchivoFiscalRecibido? Escaneo = null, (decimal Total, decimal Iva, decimal Igtf)? Importes = null);
+
+    private Venta GuardarContingencia(Venta factura, DatosContingencia datos)
+    {
+        var numero = datos.NumeroDocumento.Trim();
+        if (numero.Length is 0 or > 30 || string.IsNullOrWhiteSpace(datos.NumeroControl))
+            throw new InvalidOperationException("Indique el folio y el número de control del talonario.");
+        if (datos.Fecha > DateTime.Now || datos.Motivo.Trim().Length > 300)
+            throw new InvalidOperationException("Revise la fecha de emisión en papel y el motivo de contingencia.");
+        if (factura.DocumentoAfectadoFecha is { } entrega && datos.Fecha < entrega.AddTicks(-(entrega.Ticks % TimeSpan.TicksPerSecond)))
+            throw new InvalidOperationException("El documento en papel no puede ser anterior al documento que referencia.");
+        if (_ventas.GetAll().Any(v => v.EnContingencia && v.NumeroFiscal.Equals(numero, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Ya se registró este folio de contingencia. Incluya la serie del talonario.");
+
+        if (datos.Importes is { } importes && importes != (factura.Total, factura.TotalIva, factura.Igtf))
+            throw new ImporteCierreCambioException();
+        datos.Escaneo?.Validar();
+        if (datos.Escaneo is { Extension: not ".pdf" })
+            throw new InvalidOperationException("El documento de papel se incorpora como un PDF escaneado.");
+        var rango = RangosContingencia.Resolver(datos.NumeroControl.Trim(), _rangos?.GetAll() ?? [],
+            NumerosDeControlUsados());
+        var imprenta = rango.Rango;
+        CapturarFichaFiscal(factura, Emisora, MedioFiscal.Talonario, string.Empty,
+            imprenta: new DatosImprentaFiscal(imprenta.Imprenta, imprenta.ImprentaRif, imprenta.Autorizacion,
+                imprenta.FechaAutorizacion, imprenta.RangoTexto, null));
+        factura.NumeroFiscal = numero;
+        factura.NumeroControl = rango.NumeroControl;
+        factura.Fecha = datos.Fecha;
+        factura.MotivoContingencia = datos.Motivo.Trim();
         factura.SerialEmisor = "CONTINGENCIA";
         factura.EnContingencia = true;
         factura.Estado = EstadoVenta.PendienteTransmitir;
-        // El número interno también hace falta aquí: el índice único (OrganizacionId, Numero)
-        // rechazaría la segunda contingencia si quedara vacío.
         factura.Numero = SiguienteNumeroVenta();
-
         var guardada = _ventas.Add(factura);
-        RegistrarSalida(guardada, usuarioId);
-        _cuentasPorCobrar?.CrearDesdeFactura(guardada, usuarioId);
-        foreach (var aprobacion in borrador.Aprobaciones.Values)
-            aprobacion.Consumir();
+        ArchivarOriginal(guardada, datos.Escaneo);
         return guardada;
+    }
+
+    private static void CapturarFichaFiscal(Venta documento, Organizacion emisor, MedioFiscal medio,
+        string canal, string providencia = "", DatosImprentaFiscal? imprenta = null)
+    {
+        var leyenda = emisor.CondicionFrenteAlIva switch
+        {
+            CondicionIva.Formal => "Contribuyentes Formales del IVA",
+            CondicionIva.NoSujeto => "No sujeto al impuesto al valor agregado",
+            _ => string.Empty
+        };
+        documento.FichaFiscalJson = System.Text.Json.JsonSerializer.Serialize(new FichaEmisionFiscal(
+            emisor.RazonSocial, emisor.Rif, emisor.DireccionFiscal, emisor.CondicionFrenteAlIva,
+            leyenda, medio, canal, providencia, imprenta, emisor.MedioFiscalPrincipal));
+    }
+
+    private void ArchivarOriginal(Venta venta, ArchivoFiscalRecibido? original)
+    {
+        if (original is null)
+            return;
+        original.Validar();
+        _ventas.ArchivarOriginal(new OriginalFiscal
+        {
+            VentaId = venta.Id, Extension = original.Extension, Contenido = original.Contenido.ToArray(),
+            ArchivadoEl = DateTime.Now
         });
     }
+
+    internal string DatosEmisorParaCaptura => $"{Emisora.RazonSocial} · RIF {Emisora.Rif}\n{Emisora.DireccionFiscal}";
+    internal bool PuedeContingencia => _sesion.Puede(Permisos.Ventas.Contingencia);
 
     /// <summary>
     /// El número de control que toca usar en el próximo formato de contingencia (y si el talonario
@@ -691,14 +766,99 @@ public sealed partial class VentasService
     public IReadOnlyList<Venta> PendientesDeTransmitir() =>
         [.. _ventas.GetAll().Where(v => v.Estado == EstadoVenta.PendienteTransmitir).OrderBy(v => v.Fecha)];
 
-    /// <summary>
-    /// Envía al emisor los documentos de contingencia. Se detiene en el primero que falle (el
-    /// emisor sigue caído) y devuelve cuántos se transmitieron.
-    /// </summary>
+    internal void CompletarExpedienteContingencia(int id, DateTime? fin, string constancia,
+        ArchivoFiscalRecibido? escaneo, DateTime? fechaReporte = null)
+    {
+        ExigirPermisoContingencia();
+        UnidadDeTrabajo.Ejecutar(UnidadDeTrabajo.Documentos, () =>
+        {
+            var documento = ExigirContingenciaPendiente(id);
+            var fechaFin = fin?.Date ?? documento.FinContingencia?.Date;
+            if (fechaFin is { } recuperacion && (recuperacion < documento.Fecha.Date || recuperacion > DateTime.Today))
+                throw new InvalidOperationException("La fecha de recuperación debe estar entre la emisión en papel y hoy.");
+            if (documento.FinContingencia?.Date is { } anterior && anterior != fechaFin)
+                throw new InvalidOperationException("Ya se registró la fecha de recuperación de este expediente.");
+
+            if (escaneo is not null &&
+                (escaneo.Extension != ".pdf" || _ventas.ObtenerOriginal(id) is not null))
+                throw new InvalidOperationException("Adjunte un PDF escaneado a un expediente que aún no tenga original.");
+            escaneo?.Validar();
+
+            var referencia = constancia.Trim();
+            if (referencia.Length > 120)
+                throw new InvalidOperationException("La referencia del reporte admite hasta 120 caracteres.");
+            if (referencia.Length > 0 && fechaReporte is null)
+                throw new InvalidOperationException("Indique la fecha en que se realizó el reporte.");
+
+            if (fechaReporte is { } reporte)
+            {
+                if (reporte.Date < (fechaFin ?? documento.Fecha.Date) || reporte.Date > DateTime.Today)
+                    throw new InvalidOperationException("Revise la fecha de reporte de contingencia.");
+                if (reporte.Date >= new DateTime(2027, 4, 19) &&
+                    documento.FichaFiscal?.MedioPrincipal is MedioFiscal.PortalSeniat or MedioFiscal.ImprentaDigital &&
+                    (fechaFin is null || escaneo is null && _ventas.ObtenerOriginal(id) is null))
+                    throw new InvalidOperationException("Indique la fecha de recuperación y adjunte el PDF reportado.");
+            }
+
+            if (fechaFin is { } finValidado && documento.FinContingencia is null)
+                _ventas.RegistrarFinContingencia(id, finValidado);
+            ArchivarOriginal(documento, escaneo);
+            if (fechaReporte is { } realizado)
+                _ventas.MarcarTransmitido(id, realizado.Date, referencia);
+        });
+    }
+
+    internal void ExportarContingencia(string ruta)
+    {
+        ExigirPermisoContingencia();
+        static string Campo(string texto)
+        {
+            if (texto.Length > 0 && "=+-@\t\r\n".Contains(texto[0]))
+                texto = "'" + texto;
+            return "\"" + texto.Replace("\"", "\"\"") + "\"";
+        }
+
+        using var escritor = new System.IO.StreamWriter(ruta, false, new System.Text.UTF8Encoding(true));
+        escritor.WriteLine("Documento;Folio;Control;Fecha del papel;Causa;Fin de contingencia;Plazo;Fecha de reporte;Constancia");
+        foreach (var venta in _ventas.GetAll().Where(v => v.EnContingencia && PuedeVerExpediente(v)).OrderBy(v => v.Fecha))
+        {
+            string[] datos =
+            [
+                venta.TipoTexto, venta.NumeroFiscal, venta.NumeroControl, venta.Fecha.ToString("yyyy-MM-dd HH:mm:ss"),
+                venta.MotivoContingencia, venta.FinContingencia?.ToString("yyyy-MM-dd") ?? "",
+                DiaLimiteReporteEnContingencia(venta)?.ToString("yyyy-MM-dd") ?? "",
+                venta.FechaTransmision?.ToString("yyyy-MM-dd HH:mm:ss") ?? "", venta.ConstanciaContingencia
+            ];
+            escritor.WriteLine(string.Join(";", datos.Select(Campo)));
+        }
+    }
+
+    private void ExigirPermisoContingencia()
+    {
+        if (!PuedeContingencia)
+            throw new InvalidOperationException("No tienes permiso para gestionar documentos de contingencia.");
+    }
+
+    private bool PuedeVerExpediente(Venta venta) =>
+        _sesion.Puede(Permisos.Ventas.VerTodasLasCajas) || _caja() is { } caja && venta.CajaId == caja.Id;
+
+    private Venta ExigirContingenciaPendiente(int id) =>
+        _ventas.GetById(id) is { EnContingencia: true, Estado: EstadoVenta.PendienteTransmitir } documento &&
+        PuedeVerExpediente(documento) ? documento :
+            throw new InvalidOperationException("El documento no está disponible como contingencia pendiente en esta caja.");
+
+    internal static DateTime? DiaLimiteReporteEnContingencia(Venta venta, DateTime? recuperacion = null) =>
+        (recuperacion ?? venta.FinContingencia) is { } fin && fin >= new DateTime(2027, 4, 19) &&
+        venta.FichaFiscal?.MedioPrincipal is MedioFiscal.PortalSeniat or MedioFiscal.ImprentaDigital
+            ? fin.Date.AddDays(1) : null;
+
     public int TransmitirPendientes()
     {
         if (!_sesion.Puede(Permisos.Ventas.Contingencia))
             throw new InvalidOperationException("No tienes permiso para transmitir documentos de contingencia.");
+
+        if (!_emisor.PermiteReportarContingencia)
+            throw new InvalidOperationException("El emisor configurado no admite reportar facturas de contingencia.");
 
         var caja = _caja();
         var pendientes = PendientesDeTransmitir().Where(v => _jornadas is null || v.CajaCodigo == caja?.Codigo);
@@ -711,8 +871,19 @@ public sealed partial class VentasService
                 if (documento?.Estado != EstadoVenta.PendienteTransmitir)
                     return false;
                 RegistrarActividadJornada();
-                _emisor.TransmitirContingencia(documento, Emisora);
-                _ventas.MarcarTransmitido(documento.Id, DateTime.Now);
+                var original = _ventas.ObtenerOriginal(documento.Id);
+                if (_emisor.Medio is MedioFiscal.PortalSeniat or MedioFiscal.ImprentaDigital &&
+                    (documento.FinContingencia is null || original is null))
+                    throw new InvalidOperationException("Complete el expediente con el escaneo y la fecha de recuperación antes de reportarlo.");
+                var escaneo = original is null ? null : new ArchivoFiscalRecibido(original.Extension, original.Contenido);
+                var referencia = _emisor.TransmitirContingencia(documento, Emisora, escaneo)?.Trim() ?? string.Empty;
+                if (referencia.Length > 120)
+                {
+                    Registro.Advertencia("El reporte del control {Control} fue confirmado con una referencia demasiado extensa: {Referencia}",
+                        documento.NumeroControl, referencia);
+                    referencia = string.Empty;
+                }
+                _ventas.MarcarTransmitido(documento.Id, DateTime.Now, referencia);
                 return true;
             });
             if (transmitido)
@@ -761,7 +932,11 @@ public sealed partial class VentasService
     public Venta EmitirNotaCredito(Venta factura,
                                    IReadOnlyList<(VentaLinea LineaFactura, decimal Cantidad)> devoluciones,
                                    string motivo,
-                                   int usuarioId)
+                                   int usuarioId) => EmitirNotaCredito(factura, devoluciones, motivo, usuarioId, null);
+
+    internal Venta EmitirNotaCredito(Venta factura,
+        IReadOnlyList<(VentaLinea LineaFactura, decimal Cantidad)> devoluciones, string motivo, int usuarioId,
+        DatosContingencia? contingencia)
     {
         if (!_sesion.Puede(Permisos.Ventas.NotaCredito))
             throw new InvalidOperationException("No tienes permiso para emitir notas de crédito.");
@@ -819,7 +994,7 @@ public sealed partial class VentasService
 
         CalculoFiscal.Totalizar(nota, Emisora, percibeIgtf: false);
 
-        return EmitirYGuardar(nota, guardada =>
+        return GuardarNota(nota, contingencia, guardada =>
         {
             RegistrarDevolucion(guardada, usuarioId);
             _cuentasPorCobrar?.AjustarPorNota(guardada, usuarioId);
@@ -834,7 +1009,11 @@ public sealed partial class VentasService
     public Venta EmitirNotaDebito(Venta factura,
                                   IReadOnlyList<(string Descripcion, decimal MontoBs, TipoAlicuota Alicuota)> cargos,
                                   string motivo,
-                                  int usuarioId)
+                                  int usuarioId) => EmitirNotaDebito(factura, cargos, motivo, usuarioId, null);
+
+    internal Venta EmitirNotaDebito(Venta factura,
+        IReadOnlyList<(string Descripcion, decimal MontoBs, TipoAlicuota Alicuota)> cargos, string motivo, int usuarioId,
+        DatosContingencia? contingencia)
     {
         if (!_sesion.Puede(Permisos.Ventas.NotaDebito))
             throw new InvalidOperationException("No tienes permiso para emitir notas de débito.");
@@ -871,8 +1050,19 @@ public sealed partial class VentasService
         })];
 
         CalculoFiscal.Totalizar(nota, org, percibeIgtf: false);
-        return EmisionAtomica(() => EmitirYGuardar(nota,
+        return EmisionAtomica(() => GuardarNota(nota, contingencia,
             guardada => _cuentasPorCobrar?.AjustarPorNota(guardada, usuarioId)));
+    }
+
+    private Venta GuardarNota(Venta nota, DatosContingencia? contingencia, Action<Venta> efectos)
+    {
+        if (contingencia is null)
+            return EmitirYGuardar(nota, efectos);
+        ExigirPermisoContingencia();
+        RegistrarActividadJornada();
+        var guardada = GuardarContingencia(nota, contingencia);
+        efectos(guardada);
+        return guardada;
     }
 
     private void ValidarNota(Venta factura, string motivo)
@@ -893,6 +1083,10 @@ public sealed partial class VentasService
         nota.DocumentoAfectadoId = factura.Id;
         nota.DocumentoAfectadoNumero = factura.NumeroFiscal;
         nota.DocumentoAfectadoFecha = factura.Fecha;
+        var ficha = factura.FichaFiscal;
+        nota.ReferenciaFiscalJson = System.Text.Json.JsonSerializer.Serialize(new ReferenciaFiscal(
+            factura.NumeroControl, factura.SerialEmisor, factura.Total, ficha?.Medio ?? MedioFiscal.SinConfirmar,
+            ficha?.Canal ?? string.Empty));
         nota.Concepto = motivo.Trim();
         nota.ClienteId = factura.ClienteId;
         nota.ClienteRif = factura.ClienteRif;
@@ -1039,6 +1233,7 @@ public sealed partial class VentasService
     /// pero no en la base, y va al diario fiscal.
     /// </summary>
     private Venta? _emitidoSinConfirmar;
+    private ArchivoFiscalRecibido? _originalSinConfirmar;
 
     /// <summary>
     /// Una emisión entera en una transacción, con el candado de documentos: validar, emitir,
@@ -1059,6 +1254,7 @@ public sealed partial class VentasService
         finally
         {
             _emitidoSinConfirmar = null;
+            _originalSinConfirmar = null;
         }
     }
 
@@ -1069,14 +1265,32 @@ public sealed partial class VentasService
     private Venta EmitirYGuardar(Venta documento, Action<Venta>? despues)
     {
         RegistrarActividadJornada();
+        var emisor = Emisora;
+        if (_emisor.EsFiscal && _emisor.Medio == MedioFiscal.SinConfirmar)
+            throw new InvalidOperationException("El conector fiscal debe identificar su medio de emisión.");
+        if (_emisor.Medio != MedioFiscal.SinConfirmar)
+        {
+            if (emisor.CondicionFrenteAlIva == CondicionIva.PorConfirmar ||
+                emisor.MedioFiscalPrincipal != _emisor.Medio || string.IsNullOrWhiteSpace(_emisor.Canal))
+                throw new InvalidOperationException("Confirme la condición frente al IVA y el medio fiscal de la organización.");
+            if (documento.Tipo == TipoDocumentoVenta.Factura && emisor.CondicionFrenteAlIva != CondicionIva.Ordinario &&
+                documento.TotalIva > 0)
+                throw new InvalidOperationException("La factura causa IVA. Revise la condición fiscal de la organización.");
+            if (documento.ReferenciaFiscal is { } referencia && !_emisor.PuedeAjustar(referencia))
+                throw new InvalidOperationException("La nota requiere el canal de la factura original. Verifique sus datos fiscales.");
+        }
+        CapturarFichaFiscal(documento, emisor, _emisor.Medio, _emisor.Canal);
         ResultadoFiscal resultado;
         try
         {
-            resultado = _emisor.Emitir(documento, Emisora);
+            var estado = _emisor.ProbarConexion();
+            if (!estado.Disponible)
+                throw new EmisorFiscalException(estado.Detalle);
+            resultado = _emisor.Emitir(documento, emisor);
         }
         catch (EmisorFiscalException ex)
         {
-            throw new InvalidOperationException(ex.Message, ex);
+            throw new EmisionFiscalRechazadaException(documento, ex);
         }
         catch (EmisionInciertaException ex)
         {
@@ -1094,6 +1308,11 @@ public sealed partial class VentasService
         documento.Fecha = resultado.FechaHora;
         documento.DocumentoRuta = resultado.RutaDocumento ?? string.Empty;
         _emitidoSinConfirmar = documento;
+        _originalSinConfirmar = resultado.Original;
+        CapturarFichaFiscal(documento, emisor, _emisor.Medio, _emisor.Canal, resultado.Providencia, resultado.Imprenta);
+        if ((_emisor.Medio is MedioFiscal.ImprentaDigital or MedioFiscal.PortalSeniat) && resultado.Original is null)
+            throw new InvalidOperationException("El medio digital no devolvió el original fiscal. Revise la emisión antes de reintentar.");
+        resultado.Original?.Validar();
 
         // El número interno (VTA-) es "el último + 1" y no es fiscal. Bajo el candado de
         // documentos no debería chocar nunca; el reintento queda por si una instalación vieja (sin
@@ -1121,6 +1340,7 @@ public sealed partial class VentasService
 
             try
             {
+                ArchivarOriginal(guardada, resultado.Original);
                 despues?.Invoke(guardada);
             }
             catch (Exception ex)
@@ -1142,9 +1362,10 @@ public sealed partial class VentasService
         jornadas.RegistrarDia(caja.Id, jornadas.Ahora);
     }
 
-    private static EmitidoSinGuardarException EmitidoSinGuardar(Venta documento, Exception ex)
+    private EmitidoSinGuardarException EmitidoSinGuardar(Venta documento, Exception ex)
     {
-        DiarioFiscal.Anotar("Documento", documento, ex);
+        var originalResguardado = DiarioFiscal.ResguardarOriginal(_originalSinConfirmar);
+        DiarioFiscal.Anotar("Documento", new { Documento = documento, OriginalResguardado = originalResguardado }, ex);
         return new EmitidoSinGuardarException(
             $"El documento {documento.NumeroFiscal} (control {documento.NumeroControl}) YA SE EMITIÓ, " +
             $"pero no se pudo guardar en la base: {ex.Message}\n\nQuedó anotado en el diario fiscal " +
@@ -1264,3 +1485,12 @@ public sealed partial class VentasService
 /// <summary>Un documento emitido en el emisor fiscal que no llegó a la base (ya está en el diario fiscal).</summary>
 public sealed class EmitidoSinGuardarException(string mensaje, Exception interna)
     : InvalidOperationException(mensaje, interna);
+
+internal sealed class ImporteCierreCambioException() :
+    InvalidOperationException("El importe cambió antes de registrar la venta. Revise el nuevo total y confirme de nuevo.");
+
+internal sealed class EmisionFiscalRechazadaException(Venta documento, EmisorFiscalException interna)
+    : InvalidOperationException(interna.Message, interna)
+{
+    internal Venta Documento { get; } = documento;
+}

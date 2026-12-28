@@ -92,7 +92,7 @@ public class DescuentosTests
         reglas.Add(new ReglaDescuentoPago { Metodo = MetodoPago.EfectivoBs, Porcentaje = 10m });
         var montaje = Escenario.Montar(new VentasEnMemoria(), reglas: reglas);
         var articulos = montaje.Articulos.GetAll().ToList();
-        var editor = new VentaEditorViewModel(new Venta(), articulos, montaje.Clientes, montaje.Ventas, 40m);
+        var editor = new VentaEditorViewModel(new Venta(), articulos, montaje.Clientes, montaje.Ventas, 40m, dialogos: new ConfirmarCierre());
         var cliente = new Cliente { Rif = "V-11111111", Nombre = "Cliente de prueba", DireccionFiscal = "Caracas" };
         editor.UsarCliente(cliente);
         editor.AgregarArticulo(articulos.First(a => a.Tipo == TipoArticulo.Servicio));
@@ -245,5 +245,37 @@ public class DescuentosTests
         var detalle = new VentaDetalleViewModel(venta);
         Assert.Equal(origen, detalle.DescuentoOrigenTexto);
         Assert.Contains(detalle.Totales, fila => fila.Concepto == "Descuento aplicado" && fila.Monto == 20m);
+    }
+    [Theory]
+    [InlineData(TipoDocumentoVenta.Factura, 464, 64)]
+    [InlineData(TipoDocumentoVenta.OrdenEntrega, 400, 0)]
+    public void El_documento_elegido_define_el_cobro_y_las_acciones_del_resumen(
+        TipoDocumentoVenta tipo, int total, int iva)
+    {
+        var montaje = Escenario.Montar(new VentasEnMemoria());
+        var articulos = montaje.Articulos.GetAll().ToList();
+        var servicio = articulos.Single(a => a.Id == Escenario.ServicioMezclaId);
+        servicio.Alicuota = TipoAlicuota.General;
+        var dialogos = new ConfirmarCierre();
+        var editor = new VentaEditorViewModel(new Venta { Tipo = tipo }, articulos, montaje.Clientes,
+            montaje.Ventas, 40m, dialogos: dialogos);
+        editor.AgregarArticulo(servicio);
+        var pago = editor.Pagos[0];
+        pago.MetodoSeleccionado = pago.MetodosPago.Single(m => m.Valor == MetodoPago.EfectivoBs);
+        editor.CobrarRestoCommand.Execute(null);
+
+        Assert.Equal(total, pago.MontoValor);
+        var cierre = new CierreVentaEditorViewModel(editor.ObtenerResultado(), montaje.Ventas, dialogos);
+        Assert.Equal(total, cierre.Vista.Total);
+        Assert.Equal(iva, cierre.Vista.TotalIva);
+        Assert.Equal(tipo == TipoDocumentoVenta.Factura, cierre.OfrecerPortal);
+        Assert.Equal(tipo == TipoDocumentoVenta.OrdenEntrega, cierre.OfrecerComprobante);
+    }
+
+    private sealed class ConfirmarCierre : IServicioDialogo
+    {
+        public bool MostrarEditor(CrudEditorViewModelBase editor) => editor is CierreVentaEditorViewModel;
+        public bool Confirmar(string titulo, string mensaje) => true;
+        public void Informar(string titulo, string mensaje) { }
     }
 }

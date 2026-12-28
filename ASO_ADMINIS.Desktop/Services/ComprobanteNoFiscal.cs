@@ -50,12 +50,18 @@ public static class TextosDeVenta
             : "Origen y porcentaje del descuento no registrados";
     }
 
-    /// <summary>"Factura N° F00000012 del 03/11/2026" en una nota; vacío en una factura.</summary>
-    public static string DocumentoAfectado(Venta v) => string.IsNullOrWhiteSpace(v.DocumentoAfectadoNumero)
-        ? string.Empty
-        : v.DocumentoAfectadoFecha is { } fecha
-            ? $"Factura N° {v.DocumentoAfectadoNumero} del {fecha:dd/MM/yyyy}"
-            : $"Factura N° {v.DocumentoAfectadoNumero}";
+    public static string DocumentoAfectado(Venta v)
+    {
+        if (string.IsNullOrWhiteSpace(v.DocumentoAfectadoNumero))
+            return string.Empty;
+        var tipo = v.FacturaDeOrdenEntrega ? "Orden de entrega" : "Factura";
+        var texto = $"{tipo} N° {v.DocumentoAfectadoNumero}";
+        if (v.DocumentoAfectadoFecha is { } fecha)
+            texto += $" del {fecha:dd/MM/yyyy}";
+        if (v.ReferenciaFiscal is { } referencia)
+            texto += $" · Control {referencia.Control} · Serial {referencia.Serial} · Bs. {referencia.Monto:N2}";
+        return texto;
+    }
 
     public static string ClienteIdentificacion(Venta v) => v.EsConsumidorFinal ? "Consumidor final" : v.ClienteRif;
 }
@@ -147,14 +153,18 @@ public sealed record ComprobanteNoFiscal(
             : $"Este documento no tiene validez fiscal. El documento fiscal es el emitido por {emisorNombre} con el N° {v.NumeroFiscal}" +
               (string.IsNullOrWhiteSpace(v.NumeroControl) ? "." : $" y el n° de control {v.NumeroControl}.");
         var pie = new List<string> { emitidoPor };
-        if (!v.EsOrdenEntrega && !emisorEsFiscal)
-            pie.Add("SIN VALOR FISCAL: emitido con el simulador del emisor fiscal.");
+        var ficha = v.FichaFiscal;
+        if (!v.EsOrdenEntrega && !v.EnContingencia &&
+            (v.SerialEmisor.StartsWith("SIM-", StringComparison.Ordinal) || ficha is null && !emisorEsFiscal))
+            pie.Add("SIN VALOR FISCAL: verifique el medio de emisión del documento histórico.");
+        if (ficha is { Leyenda.Length: > 0 })
+            pie.Add(ficha.Leyenda);
         pie.Add($"Impreso el {(ahora ?? DateTime.Now):dd/MM/yyyy HH:mm}.");
 
         return new ComprobanteNoFiscal(
-            Valor(organizacion.RazonSocial.Length > 0 ? organizacion.RazonSocial : organizacion.Nombre),
-            Valor(organizacion.Rif),
-            organizacion.DireccionFiscal,
+            Valor(ficha?.RazonSocial ?? (organizacion.RazonSocial.Length > 0 ? organizacion.RazonSocial : organizacion.Nombre)),
+            Valor(ficha?.Rif ?? organizacion.Rif),
+            ficha?.Direccion ?? organizacion.DireccionFiscal,
             organizacion.Telefono,
             titulo,
             v.EsOrdenEntrega ? "ORDEN DE ENTREGA · Sin valor fiscal" : TextoBanda,

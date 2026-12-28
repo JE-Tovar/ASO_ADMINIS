@@ -175,6 +175,16 @@
                      Text="{Binding DireccionFiscal, UpdateSourceTrigger=PropertyChanged}" />
           </controls:FormField>
 
+          <UniformGrid Columns="2" Margin="0,8,0,0">
+            <controls:FormField Etiqueta="Condición frente al IVA" Margin="0,0,8,0">
+              <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding CondicionesIva}"
+                        DisplayMemberPath="Texto" SelectedValuePath="Valor" SelectedValue="{Binding CondicionFrenteAlIva}" />
+            </controls:FormField>
+            <controls:FormField Etiqueta="Medio fiscal principal">
+              <ComboBox Style="{StaticResource FormComboBoxStyle}" ItemsSource="{Binding MediosFiscales}"
+                        DisplayMemberPath="Texto" SelectedValuePath="Valor" SelectedValue="{Binding MedioFiscalPrincipal}" />
+            </controls:FormField>
+          </UniformGrid>
           <CheckBox Content="Contribuyente especial" Margin="0,16,0,0" Cursor="Hand"
                     Foreground="{DynamicResource TextPrimaryBrush}"
                     IsChecked="{Binding ContribuyenteEspecial}" />

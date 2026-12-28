@@ -140,6 +140,8 @@ public class AutorizacionesVentaTests
         public Action<OrdenCasheaEditorViewModel>? AlMostrar { get; set; }
         public bool MostrarEditor(CrudEditorViewModelBase editor)
         {
+            if (editor is CierreVentaEditorViewModel)
+                return true;
             AlMostrar?.Invoke(Assert.IsType<OrdenCasheaEditorViewModel>(editor));
             return false;
         }

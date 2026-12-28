@@ -11,7 +11,24 @@
     <TextBlock Text="{Binding Explicacion}" FontSize="{StaticResource FsBody}" TextWrapping="Wrap"
                Foreground="{DynamicResource TextSecondaryBrush}" />
 
-    <controls:FormField Etiqueta="N° de factura del formato">
+    <Button Content="Volver y elegir orden de entrega" Command="{Binding UsarOdeCommand}"
+            Style="{StaticResource SecondaryButtonStyle}" Margin="0,10,0,8"
+            Visibility="{Binding PuedeUsarOde, Converter={StaticResource BoolToVis}}" />
+    <StackPanel Visibility="{Binding PuedeRegistrar, Converter={StaticResource BoolToVis}}">
+    <TextBox Text="{Binding Ficha, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+             MaxHeight="180" VerticalScrollBarVisibility="Auto" Margin="0,10,0,0" />
+    <UniformGrid Columns="2">
+      <controls:FormField Etiqueta="Fecha en el papel" Margin="0,0,8,0">
+        <DatePicker Style="{StaticResource FormDatePickerStyle}" SelectedDate="{Binding Fecha}" />
+      </controls:FormField>
+      <controls:FormField Etiqueta="Hora (HH:mm:ss)">
+        <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Hora}" />
+      </controls:FormField>
+    </UniformGrid>
+    <controls:FormField Etiqueta="Causa de contingencia">
+      <TextBox Style="{StaticResource FormTextBoxStyle}" Text="{Binding Motivo}" MaxLength="300" />
+    </controls:FormField>
+    <controls:FormField Etiqueta="Serie y folio del documento">
       <TextBox Style="{StaticResource FormTextBoxStyle}"
                Text="{Binding NumeroDocumento, UpdateSourceTrigger=PropertyChanged}" />
     </controls:FormField>
@@ -33,5 +50,12 @@
         </Style>
       </TextBlock.Style>
     </TextBlock>
+    <WrapPanel Margin="0,10,0,0">
+      <Button Content="Adjuntar PDF escaneado" Command="{Binding AdjuntarEscaneoCommand}"
+              Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" />
+      <TextBlock Text="{Binding EscaneoTexto}" TextWrapping="Wrap" VerticalAlignment="Center" />
+    </WrapPanel>
+    <CheckBox Content="El documento ya se emitió en el talonario autorizado" IsChecked="{Binding PapelEmitido}" Margin="0,12,0,0" />
+    </StackPanel>
   </StackPanel>
 </UserControl>

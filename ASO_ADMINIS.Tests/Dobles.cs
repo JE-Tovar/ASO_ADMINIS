@@ -126,6 +126,13 @@ internal sealed class VentasEnMemoria : FuenteEnMemoria<Venta>, IVentaDataSource
 {
     public bool RivalEnElPrimerAdd { get; set; }
 
+    public PaginaRegistroVentas ConsultarRegistro(FiltroRegistroVentas filtro, int pagina, int? documento = null) =>
+        ConsultaRegistroVentas.Paginar(ConsultaRegistroVentas.Filtrar(Filas.AsQueryable(), filtro), pagina, documento);
+
+    public ResumenRegistroVentas ResumirRegistro(AmbitoRegistroVentas ambito, DateTime hoy) =>
+        ConsultaRegistroVentas.Resumir(Filas.AsQueryable(), ambito, hoy);
+
+
     public override Venta Add(Venta item)
     {
         if (RivalEnElPrimerAdd)
@@ -140,12 +147,18 @@ internal sealed class VentasEnMemoria : FuenteEnMemoria<Venta>, IVentaDataSource
         return base.Add(item);
     }
 
-    public void MarcarTransmitido(int id, DateTime cuando)
+    public void MarcarTransmitido(int id, DateTime cuando, string constancia = "")
     {
         var v = GetById(id)!;
         v.Estado = EstadoVenta.Registrada;
         v.FechaTransmision = cuando;
+        v.ConstanciaContingencia = constancia;
     }
+
+    private readonly Dictionary<int, OriginalFiscal> _originales = [];
+    public void RegistrarFinContingencia(int id, DateTime fecha) => GetById(id)!.FinContingencia = fecha;
+    public void ArchivarOriginal(OriginalFiscal archivo) => _originales.Add(archivo.VentaId, archivo);
+    public OriginalFiscal? ObtenerOriginal(int ventaId) => _originales.GetValueOrDefault(ventaId);
 
     public void EstamparZ(IReadOnlyCollection<int> ids, int numeroZ)
     {
@@ -267,6 +280,11 @@ internal sealed class EmisorDePrueba : IEmisorFiscal
     public int Emisiones => _correlativo;
     public Exception? Fallo { get; set; }
 
+    public MedioFiscal Medio { get; set; }
+    public string Canal { get; set; } = "prueba-digital";
+    public ArchivoFiscalRecibido? Original { get; set; }
+    public bool PermiteReportarContingencia { get; set; }
+    public string? ReferenciaReporte { get; set; } = "CONSTANCIA-PRUEBA";
     public string Nombre => "Emisor de prueba";
     public bool TieneReportesXZ => false;
     public bool EsFiscal => false;
@@ -276,10 +294,10 @@ internal sealed class EmisorDePrueba : IEmisorFiscal
         if (Fallo is { } fallo)
             throw fallo;
         _correlativo++;
-        return new ResultadoFiscal($"F{_correlativo:D8}", $"00-{_correlativo:D8}", "PRUEBA", DateTime.Now, null);
+        return new ResultadoFiscal($"F{_correlativo:D8}", $"00-{_correlativo:D8}", "PRUEBA", DateTime.Now, null, Original);
     }
 
-    public void TransmitirContingencia(Venta documento, Organizacion emisor) { }
+    public string? TransmitirContingencia(Venta documento, Organizacion emisor, ArchivoFiscalRecibido? escaneo = null) => ReferenciaReporte;
     public EstadoEmisor ProbarConexion() => new(true, "Emisor de prueba");
     public ResumenFiscal ReporteX(string caja) => throw new NotSupportedException();
     public ResumenFiscal ReporteZ(string caja) => throw new NotSupportedException();
